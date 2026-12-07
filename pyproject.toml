@@ -32,20 +32,13 @@ python = ">=3.11"
 
 [tool.pixi.dependencies]
 python = ">=3.11,<3.15"
+pytest = ">=9.2.0,<10"
 
 [tool.pixi.pypi-dependencies]
 cataloghelpers = { path = ".", editable = true }
 
 [tool.pixi.tasks]
-
-[tool.pixi.feature.test.dependencies]
-pytest = "*"
-
-[tool.pixi.feature.test.tasks]
-test = "pytest tests"
-
-[tool.pixi.environments]
-test = ["test"]
+test = "pytest"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
