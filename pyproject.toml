@@ -1,0 +1,51 @@
+[project]
+name = "cataloghelpers"
+version = "0.1.0"
+description = "Helpers for a simple directory-based data catalog"
+license = "MIT"
+readme = "README.md"
+authors = [{ name = "chourmo", email = "vincenttinet@icloud.com" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling"]
+
+[tool.pixi.workspace]
+channels = ["conda-forge", "https://prefix.dev/urbandev"]
+platforms = ["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"]
+preview = ["pixi-build"]
+
+[tool.pixi.package]
+name = "cataloghelpers"
+version = "0.1.0"
+
+[tool.pixi.package.build]
+backend = { name = "pixi-build-python", version = "0.*" }
+
+[tool.pixi.package.host-dependencies]
+hatchling = "==1.26.3"
+
+[tool.pixi.package.run-dependencies]
+python = ">=3.11"
+
+[tool.pixi.dependencies]
+python = ">=3.11,<3.15"
+
+[tool.pixi.pypi-dependencies]
+cataloghelpers = { path = ".", editable = true }
+
+[tool.pixi.tasks]
+
+[tool.pixi.feature.test.dependencies]
+pytest = "*"
+
+[tool.pixi.feature.test.tasks]
+test = "pytest tests"
+
+[tool.pixi.environments]
+test = ["test"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
