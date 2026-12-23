@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
 - New dependency: PyYAML (>=6.0.1), to read `metadata.yaml`.
 - `metadata.yaml` in a dataset folder, written by hand, keys aligned on STAC:
