@@ -1,0 +1,93 @@
+API reference
+=============
+
+.. currentmodule:: cataloghelpers
+
+Catalog
+-------
+
+.. autoclass:: Catalog
+   :members:
+
+.. autofunction:: config_path
+
+``ROOT_VARIABLE`` is ``"CATALOGHELPERS_ROOT"``, the environment variable read
+by :meth:`Catalog.default`.
+
+Datasets
+--------
+
+.. autoclass:: Dataset
+   :members:
+
+.. autoclass:: Category
+   :members:
+
+.. autofunction:: is_edition_name
+
+Snapshots
+---------
+
+.. autoclass:: Snapshot
+   :members:
+
+Checks
+------
+
+.. autoclass:: Issue
+
+``RULES`` maps the rules of :meth:`Catalog.check` and :meth:`Dataset.check`
+to their description:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Rule
+     - Problem
+   * - ``loose-file``
+     - file directly in a category folder, outside a dataset folder
+   * - ``data-format``
+     - format not allowed in Data (only Parquet and COG)
+   * - ``unwanted-file``
+     - notebook or temporary file
+   * - ``name``
+     - space or version number in a dataset or Data file name
+   * - ``edition-name``
+     - Sources edition folder not named by an ISO date
+   * - ``partition``
+     - Data folder that is not a consistent Hive partition
+   * - ``empty``
+     - dataset without files
+   * - ``schema``
+     - Parquet file whose schema differs from the dataset's first file
+   * - ``unreadable``
+     - Parquet file whose schema cannot be read
+   * - ``manifest``
+     - invalid manifest, or two snapshots with the same number
+   * - ``schema-change``
+     - columns removed or retyped since the last snapshot
+   * - ``provenance``
+     - Parquet file with an invalid or older provenance block
+   * - ``geoparquet``
+     - Parquet file with a WKB geometry column but no GeoParquet metadata
+   * - ``metadata-missing``
+     - dataset folder without metadata.yaml
+   * - ``metadata``
+     - invalid metadata.yaml, or a reference to a missing dataset or file
+   * - ``retention``
+     - retention in a Data dataset, or without a download configuration
+   * - ``purgeable``
+     - Sources edition beyond the retention, to delete with ``purge()``
+   * - ``partitioning``
+     - declared partitioning absent from the folders or not matching the values of the files
+   * - ``columns``
+     - documented column absent from the files, or columns without documentation in a partly documented dataset
+
+Errors
+------
+
+.. autoexception:: NotFoundError
+
+.. autoexception:: MetadataError
+
+.. autoexception:: SchemaChangeError

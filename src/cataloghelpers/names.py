@@ -83,7 +83,12 @@ def _relative_parts(filename: str | PurePath) -> tuple[str, ...]:
 
 
 class Category(StrEnum):
-    """Sub-folders allowed inside a theme."""
+    """Sub-folders allowed inside a theme: ``Category.SOURCES`` (``"Sources"``,
+    files as published) and ``Category.DATA`` (``"Data"``, Parquet files).
+
+    Methods taking a category also accept a string, without case:
+    ``"sources"``, ``"Data"``.
+    """
 
     SOURCES = "Sources"
     DATA = "Data"

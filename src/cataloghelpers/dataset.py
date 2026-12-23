@@ -74,6 +74,14 @@ class Dataset:
 
     Files and folders starting with ``.`` or ``_`` are ignored, as by pyarrow.
     A single file directly in a category folder is a dataset of one file.
+
+    Datasets are returned by ``Catalog.dataset()``, ``Catalog.datasets()`` and
+    ``Catalog.create_dataset()``.
+
+    Attributes:
+        theme (str): Theme, in NFC.
+        category (Category): Sources or Data.
+        path (Path): The dataset folder, or its single file.
     """
 
     theme: str

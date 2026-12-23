@@ -4,6 +4,17 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- Documentation site, built with Sphinx and published on GitHub Pages:
+  <https://chourmo.github.io/cataloghelpers/>. User guide (the README), API
+  reference and four tutorials: a simple dataset, a dataset produced by a
+  library, maintaining the catalog, usage by an AI agent. The code of the
+  tutorials is run by the tests.
+- Docstrings of `Dataset`, `Snapshot` and `Category` describe their
+  attributes.
+- The API is considered stable: changes that break it will need a 2.0.0.
+
 ## 0.10.0 (2026-12-23)
 
 Cleaning of the API before 1.0.0, without deprecation period.

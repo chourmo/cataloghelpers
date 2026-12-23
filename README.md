@@ -3,6 +3,8 @@
 Helpers for a simple directory-based data catalog laid out as
 `<root>/<theme>/<Sources|Data>/<files>`.
 
+Documentation, with tutorials: <https://chourmo.github.io/cataloghelpers/>
+
 ```python
 from cataloghelpers import Catalog
 
