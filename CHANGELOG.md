@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.6.1 (2026-12-23)
 
 - Theme folders whose name starts with `_` are now ignored, like the other
   folders of the catalog: `themes()`, `find()`, `check()`, `inventory()`,
