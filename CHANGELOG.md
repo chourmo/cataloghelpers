@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.8.0 (2026-12-23)
 
 - Declared partitioning of a Data dataset: `partitioning` in `metadata.yaml`
   maps a partition key to a column and a transform (`identity`, `year`,
