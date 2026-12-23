@@ -28,16 +28,25 @@ jobs:
         run: |
           pixi run python -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb")); assert p["project"]["version"] == p["tool"]["pixi"]["package"]["version"], "Pixi package version must match project.version"'
 
-      - name: Check the oldest Python
+      - name: Check dependency bounds
         run: |
           pixi run python - <<'PY'
           import re, tomllib
           p = tomllib.load(open("pyproject.toml", "rb"))
+          project = {}
+          for dep in p["project"]["dependencies"]:
+              name = re.match(r"[A-Za-z0-9_.-]+", dep).group()
+              project[name] = dep[len(name):]
+          run = p["tool"]["pixi"]["package"]["run-dependencies"]
+          others = {k: v for k, v in run.items() if k != "python"}
+          assert project == others, f"project.dependencies {project} != run-dependencies {others}"
+          # the oldest environment pins the lower bounds
+          oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]
+          for name, spec in run.items():
+              lower = re.match(r">=([^,]+)", spec).group(1)
+              assert oldest[name] == f"{lower}.*", f"oldest {name} {oldest[name]} != {lower}.*"
           python = re.match(r">= ?([0-9.]+)", p["project"]["requires-python"]).group(1)
-          run = p["tool"]["pixi"]["package"]["run-dependencies"]["python"]
-          assert run == f">={python}", f"run-dependencies python {run} != >={python}"
-          oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]["python"]
-          assert oldest == f"{python}.*", f"oldest python {oldest} != {python}.*"
+          assert run["python"] == f">={python}", f"run-dependencies python != >={python}"
           PY
 
       - run: pixi run lint
@@ -46,7 +55,7 @@ jobs:
 
   test:
     # the latest versions (default environment) and the oldest supported ones
-    # (Python 3.11)
+    # (Python 3.11 and the lower bounds of the dependencies)
     strategy:
       fail-fast: false
       matrix:

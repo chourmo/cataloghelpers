@@ -2,8 +2,19 @@ import os
 import shutil
 import tomllib
 import unicodedata
-from enum import StrEnum
+from datetime import datetime
 from pathlib import Path, PurePath
+
+from .check import Issue, check_datasets
+from .dataset import Dataset
+from .names import (
+    Category,
+    _find_dir,
+    _find_entry,
+    _name_key,
+    _relative_parts,
+    is_visible,
+)
 
 ROOT_VARIABLE = "CATALOGHELPERS_ROOT"
 """Environment variable giving the root of the default catalog."""
@@ -17,72 +28,6 @@ def config_path() -> Path:
     """
     base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
     return Path(base) / "cataloghelpers" / "config.toml"
-
-
-def _name_key(name: str) -> str:
-    """Key to compare names: Unicode NFC, case-insensitive.
-
-    macOS and OneDrive may store accented names decomposed (NFD), while a name
-    typed on a keyboard is composed (NFC).
-    """
-    return unicodedata.normalize("NFC", name).casefold()
-
-
-def _find_dir(parent: Path, name: str) -> Path | None:
-    """Returns the visible sub-folder of ``parent`` matching ``name``.
-
-    Names are compared in NFC and without case; the returned path keeps the real
-    name of the folder.
-
-    Raises:
-        ValueError: If several folders match (possible on a case-sensitive file
-            system).
-    """
-    key = _name_key(name)
-    matches = [
-        p
-        for p in parent.iterdir()
-        if p.is_dir() and not p.name.startswith(".") and _name_key(p.name) == key
-    ]
-    if len(matches) > 1:
-        names = ", ".join(sorted(p.name for p in matches))
-        raise ValueError(f"'{name}' is ambiguous in '{parent}': {names}.")
-    return matches[0] if matches else None
-
-
-def _relative_parts(filename: str | PurePath) -> tuple[str, ...]:
-    """Checks that ``filename`` is a relative path that stays in its folder.
-
-    The check is lexical (no access to the file system).
-
-    Raises:
-        ValueError: If ``filename`` is empty, absolute or contains ``..``.
-    """
-    path = PurePath(filename)
-    parts = tuple(p for p in path.parts if p != ".")
-    if path.is_absolute() or path.drive or not parts or ".." in parts:
-        raise ValueError(f"'{filename}' points outside the catalog.")
-    return parts
-
-
-class Category(StrEnum):
-    """Sub-folders allowed inside a theme."""
-
-    SOURCES = "Sources"
-    DATA = "Data"
-
-    @classmethod
-    def parse(cls, value: "str | Category") -> "Category":
-        """Converts a case-insensitive string (or a Category) to a Category."""
-        if isinstance(value, Category):
-            return value
-        try:
-            return cls(value.capitalize())
-        except ValueError:
-            valid = ", ".join(c.value for c in cls)
-            raise ValueError(
-                f"Category '{value}' is not valid. Must be one of: {valid}."
-            ) from None
 
 
 class Catalog:
@@ -328,3 +273,156 @@ class Catalog:
             for p in theme_path.rglob(pattern)
             if p.is_file()
         )
+
+    # --- datasets ---------------------------------------------------------
+
+    def _category_dir(self, theme: str, category: str | Category) -> Path | None:
+        """Returns the category folder of an existing theme, None if missing."""
+        theme_path = self.get_theme_path(theme)
+        return _find_dir(theme_path, Category.parse(category).value)
+
+    def datasets(self, theme: str, category: str | Category) -> list[Dataset]:
+        """Returns the datasets of a theme/category, sorted without case.
+
+        A dataset is a folder of the category (see ``Dataset``), or a single
+        file directly in the category folder. Names starting with ``.`` or
+        ``_`` are ignored. A missing category folder has no dataset.
+        """
+        cat = Category.parse(category)
+        cat_path = self._category_dir(theme, cat)
+        if cat_path is None:
+            return []
+        theme_name = unicodedata.normalize("NFC", cat_path.parent.name)
+        return [
+            Dataset(theme_name, cat, p)
+            for p in sorted(cat_path.iterdir(), key=lambda p: _name_key(p.name))
+            if is_visible(p.name)
+        ]
+
+    def dataset(self, theme: str, category: str | Category, name: str) -> Dataset:
+        """Returns a dataset by name (compared in NFC and without case).
+
+        Raises:
+            ValueError: If the theme or the dataset doesn't exist, or the name
+                is ambiguous.
+        """
+        cat = Category.parse(category)
+        cat_path = self._category_dir(theme, cat)
+        path = (
+            _find_entry(cat_path, name, hidden="._")
+            if cat_path is not None and self._is_theme_name(name)
+            else None
+        )
+        if path is None:
+            raise ValueError(
+                f"Dataset '{name}' does not exist in '{theme}/{cat.value}'."
+            )
+        theme_name = unicodedata.normalize("NFC", cat_path.parent.name)
+        return Dataset(theme_name, cat, path)
+
+    def create_dataset(
+        self, theme: str, category: str | Category, name: str
+    ) -> Dataset:
+        """Creates a dataset folder (and the category folder) and returns it.
+
+        Idempotent: an existing dataset folder, with another case or Unicode
+        normalization, is reused. The theme must exist.
+
+        Raises:
+            ValueError: If the theme doesn't exist, the name is invalid (empty,
+                with a path separator, or starting with ``.`` or ``_``), or a
+                file of the same name exists.
+        """
+        if not self._is_theme_name(name) or not is_visible(name):
+            raise ValueError(f"Invalid dataset name '{name}'.")
+        cat = Category.parse(category)
+        theme_path = self.get_theme_path(theme)
+        cat_path = _find_dir(theme_path, cat.value) or theme_path / cat.value
+        cat_path.mkdir(exist_ok=True)
+        path = _find_entry(cat_path, name, hidden="._")
+        if path is None:
+            path = cat_path / unicodedata.normalize("NFC", name)
+            path.mkdir()
+        elif not path.is_dir():
+            raise ValueError(f"'{name}' is a file in '{theme}/{cat.value}'.")
+        return Dataset(unicodedata.normalize("NFC", theme_path.name), cat, path)
+
+    def all_datasets(self, theme: str | None = None) -> list[Dataset]:
+        """Returns the datasets of all themes (or of one), Sources then Data."""
+        themes = self.themes() if theme is None else [theme]
+        return [
+            dataset
+            for t in themes
+            for category in Category
+            for dataset in self.datasets(t, category)
+        ]
+
+    def inventory(self, theme: str | None = None) -> list[dict]:
+        """Returns one row per dataset, and per edition for datasets with
+        editions, as a list of dicts (a table for marimo or pandas).
+
+        Columns: theme, category, dataset, kind (``file``, ``folder``,
+        ``editions`` or ``partitioned``), edition, partitions (number of leaf
+        partitions), files, size (bytes), modified (most recent file).
+        """
+        rows = []
+        for dataset in self.all_datasets(theme):
+            base = {
+                "theme": dataset.theme,
+                "category": dataset.category.value,
+                "dataset": dataset.name,
+            }
+            if dataset.is_file:
+                rows.append(
+                    {**base, "kind": "file", "edition": None, "partitions": 0}
+                    | _file_stats([dataset.path])
+                )
+                continue
+            editions = dataset.editions()
+            if editions:
+                for edition in editions:
+                    files = dataset.files(edition=edition)
+                    rows.append(
+                        {**base, "kind": "editions", "edition": edition}
+                        | {"partitions": 0}
+                        | _file_stats(files)
+                    )
+                continue
+            partitions = len(dataset.partitions())
+            rows.append(
+                {
+                    **base,
+                    "kind": "partitioned" if partitions else "folder",
+                    "edition": None,
+                    "partitions": partitions,
+                }
+                | _file_stats(dataset.files())
+            )
+        return rows
+
+    def check(self, theme: str | None = None) -> list[Issue]:
+        """Checks the layout of the catalog (or of one theme).
+
+        Returns the problems found, sorted by path; see ``check.RULES``. The
+        schemas of the Parquet files of a Data dataset are read (footers only).
+        """
+        themes = self.themes() if theme is None else [theme]
+        issues = []
+        for t in themes:
+            for category in Category:
+                datasets = self.datasets(t, category)
+                issues.extend(check_datasets(self.path, t, category, datasets))
+        return sorted(issues, key=lambda i: (_name_key(i.path), i.rule))
+
+
+def _file_stats(files: list[Path]) -> dict:
+    stats = [f.stat() for f in files]
+    return {
+        "files": len(stats),
+        "size": sum(s.st_size for s in stats),
+        "modified": (
+            datetime.fromtimestamp(max(s.st_mtime for s in stats)).astimezone()
+            if stats
+            else None
+        ),
+    }

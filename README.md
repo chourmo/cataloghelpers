@@ -19,6 +19,30 @@ Theme and category names are compared in Unicode NFC and without case, so
 `"périmètres"` finds a `Périmètres` folder whatever the normalization of its name
 on disk.
 
+## Datasets
+
+A dataset is a folder of a theme/category, or a single file directly in the
+category folder:
+
+```text
+<root>/<theme>/Sources/<dataset>/<edition>/<files>   editions: 2026, 2026-09, 2026-03-15
+<root>/<theme>/Data/<dataset>/<key>=<value>/<files>  Hive partitions: year=2026/week=3
+```
+
+```python
+bdtopo = cat.dataset("roads", "sources", "bdtopo")
+bdtopo.editions()  # ["2025-03", "2026-03"]
+bdtopo.files("*.gpkg", edition=bdtopo.latest())
+
+network = cat.create_dataset("roads", "data", "network")
+network.partitions()  # [{"year": "2026", "week": "3"}, ...]
+network.files(year=2026)
+network.path  # a plain folder, readable by pyarrow, DuckDB or geopandas
+
+cat.inventory()  # one row per dataset and edition, a table in marimo
+cat.check()  # layout problems: loose files, formats, names, partitions, schemas
+```
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the

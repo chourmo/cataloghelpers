@@ -1,3 +1,15 @@
-from .catalog import ROOT_VARIABLE, Catalog, Category, config_path
+from .catalog import ROOT_VARIABLE, Catalog, config_path
+from .check import RULES, Issue
+from .dataset import Dataset, is_edition_name
+from .names import Category
 
-__all__ = ["ROOT_VARIABLE", "Catalog", "Category", "config_path"]
+__all__ = [
+    "RULES",
+    "ROOT_VARIABLE",
+    "Catalog",
+    "Category",
+    "Dataset",
+    "Issue",
+    "config_path",
+    "is_edition_name",
+]
