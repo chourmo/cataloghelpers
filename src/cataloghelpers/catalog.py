@@ -7,6 +7,7 @@ from pathlib import Path, PurePath
 
 from .check import Issue, check_datasets
 from .dataset import Dataset
+from .manifest import MANIFEST_NAME, manifest_files
 from .names import (
     Category,
     _find_dir,
@@ -364,7 +365,8 @@ class Catalog:
 
         Columns: theme, category, dataset, kind (``file``, ``folder``,
         ``editions`` or ``partitioned``), edition, partitions (number of leaf
-        partitions), files, size (bytes), modified (most recent file).
+        partitions), files, size (bytes), modified (most recent file),
+        snapshot (number of the last snapshot, read from the manifest names).
         """
         rows = []
         for dataset in self.all_datasets(theme):
@@ -373,10 +375,12 @@ class Catalog:
                 "category": dataset.category.value,
                 "dataset": dataset.name,
             }
+            snapshot = {"snapshot": None if dataset.is_file else _last_number(dataset)}
             if dataset.is_file:
                 rows.append(
                     {**base, "kind": "file", "edition": None, "partitions": 0}
                     | _file_stats([dataset.path])
+                    | snapshot
                 )
                 continue
             editions = dataset.editions()
@@ -387,6 +391,7 @@ class Catalog:
                         {**base, "kind": "editions", "edition": edition}
                         | {"partitions": 0}
                         | _file_stats(files)
+                        | snapshot
                     )
                 continue
             partitions = len(dataset.partitions())
@@ -398,6 +403,7 @@ class Catalog:
                     "partitions": partitions,
                 }
                 | _file_stats(dataset.files())
+                | snapshot
             )
         return rows
 
@@ -468,6 +474,13 @@ class Catalog:
                 datasets = self.datasets(t, category)
                 issues.extend(check_datasets(self.path, t, category, datasets))
         return sorted(issues, key=lambda i: (_name_key(i.path), i.rule))
+
+
+def _last_number(dataset: Dataset) -> int | None:
+    numbers = [
+        int(MANIFEST_NAME.match(p.name)["number"]) for p in manifest_files(dataset.path)
+    ]
+    return max(numbers, default=None)
 
 
 def _file_stats(files: list[Path]) -> dict:

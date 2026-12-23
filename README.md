@@ -78,6 +78,20 @@ Data files describe how they were made with the provenance block of
 (`dataset.provenance()`) and adds it to the README and to the STAC collection
 (processing extension, `derived_from` links to the source datasets).
 
+## Snapshots
+
+After writing the files of a dataset, a snapshot records them in an
+append-only manifest (`_manifest/<number>-<id>.json`, as in Iceberg):
+
+```python
+network.write_snapshot(tags=["edition-2026"])  # checksum=True adds SHA-256
+network.changes()  # files and columns changed since the last snapshot
+network.latest_snapshot("edition-2026")
+```
+
+A column removed or retyped since the last snapshot is refused unless
+`allow_schema_change=True`.
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the
