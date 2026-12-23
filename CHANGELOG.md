@@ -4,6 +4,15 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- Theme folders whose name starts with `_` are now ignored, like the other
+  folders of the catalog: `themes()`, `find()`, `check()`, `inventory()`,
+  `all_datasets()` and `write_stac()` skip them, `"_x" in catalog` is False and
+  `create_theme("_x")` raises `ValueError`. A `_hors_catalogue` folder at the
+  root was listed as a theme. **breaking** only for a theme named with a
+  leading `_`, which is no longer reachable.
+
 ## 0.6.0 (2026-12-23)
 
 - Snapshots, append-only manifests as in Iceberg, in

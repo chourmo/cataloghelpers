@@ -115,11 +115,12 @@ class Catalog:
 
     @staticmethod
     def _is_theme_name(theme: str) -> bool:
-        """A theme is a single, visible folder name directly under the root."""
+        """A theme is a single, visible folder name directly under the root:
+        names starting with ``.`` or ``_`` are not themes (see ``is_visible``)."""
         return (
             isinstance(theme, str)
             and bool(theme)
-            and not theme.startswith(".")
+            and is_visible(theme)
             and PurePath(theme).name == theme
         )
 
@@ -130,18 +131,16 @@ class Catalog:
     def _theme_dirs(self) -> list[Path]:
         """Returns the real folders of all themes, sorted without case."""
         return sorted(
-            (
-                p
-                for p in self.path.iterdir()
-                if p.is_dir() and not p.name.startswith(".")
-            ),
+            (p for p in self.path.iterdir() if p.is_dir() and is_visible(p.name)),
             key=lambda p: _name_key(p.name),
         )
 
     def themes(self) -> list[str]:
         """Returns the themes, in NFC, sorted without case.
 
-        Hidden folders are ignored. The names are in NFC, as typed on a keyboard,
+        Folders starting with ``.`` or ``_`` are ignored, like in datasets: a
+        ``_hors_catalogue`` folder can hold files kept out of the catalog. The
+        names are in NFC, as typed on a keyboard,
         so that ``"Périmètres" in catalog.themes()`` is True even when the folder
         name is stored decomposed.
         """
