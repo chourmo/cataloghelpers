@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.2.0 (2026-12-23)
 
 - **breaking** `Catalog(path)` no longer creates a missing root: it raises
   `FileNotFoundError`, so that a mistyped or unavailable root (an unmounted shared
