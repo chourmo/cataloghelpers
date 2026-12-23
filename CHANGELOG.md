@@ -4,6 +4,22 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- Retention of the editions of Sources: `retention: {keep: N}` in
+  `metadata.yaml` (validated: N is 1 or more).
+- `Dataset.purgeable()`, `Dataset.purge(apply=False)` and
+  `Catalog.purge(theme=None, apply=False)`: the edition folders beyond the
+  retention, deleted with `apply=True` only. Only Sources datasets with a
+  non-empty `download` configuration are purged; the `keep` most recent
+  editions are always kept.
+- `Catalog.savings(theme=None)`: where space could be saved, one row per
+  dataset concerned (old editions, purgeable editions, Data files not in
+  Parquet, Parquet files not compressed with ZSTD, datasets derived from it).
+- `check()` rules: `purgeable` (edition beyond the retention) and `retention`
+  (retention in a Data dataset, or without a download configuration).
+- The metadata template shows the `retention` key.
+
 ## 0.6.1 (2026-12-23)
 
 - Theme folders whose name starts with `_` are now ignored, like the other

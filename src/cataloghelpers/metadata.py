@@ -24,6 +24,7 @@ OPTIONAL_KEYS = (
     "documentation",
     "notes",
     "download",
+    "retention",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
 """The provider roles of STAC."""
@@ -49,6 +50,7 @@ providers:                  # roles: producer, licensor, processor, host
 # notes: >
 #   Method, update frequency.
 # download: {}              # reserved for urbandata-fr
+# retention: {keep: 1}      # Sources: editions kept by purge(); needs download
 """
 """Content written by ``Dataset.write_metadata_template()``."""
 
@@ -186,7 +188,33 @@ def validate_metadata(data: dict) -> list[str]:
 
     if "download" in data and not isinstance(data["download"], dict):
         problems.append("'download' must be a mapping")
+
+    retention = data.get("retention")
+    if "retention" in data:
+        keep = retention.get("keep") if isinstance(retention, dict) else None
+        if (
+            not isinstance(retention, dict)
+            or set(retention) != {"keep"}
+            or isinstance(keep, bool)
+            or not isinstance(keep, int)
+            or keep < 1
+        ):
+            problems.append(
+                "'retention' must be {keep: N}, N the editions kept (1 or more)"
+            )
     return problems
+
+
+def retention_keep(data: dict | None) -> int | None:
+    """Number of editions kept by the retention of a metadata dict, or None."""
+    retention = (data or {}).get("retention")
+    return retention.get("keep") if isinstance(retention, dict) else None
+
+
+def is_downloadable(data: dict | None) -> bool:
+    """True if the metadata has a (non-empty) download configuration."""
+    download = (data or {}).get("download")
+    return isinstance(download, dict) and bool(download)
 
 
 def parse_reference(ref: str) -> tuple[str, Category, str]:

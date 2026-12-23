@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -11,7 +12,9 @@ from .metadata import (
     METADATA_FILE,
     TEMPLATE,
     MetadataError,
+    is_downloadable,
     load_metadata,
+    retention_keep,
     validate_metadata,
 )
 from .names import CATALOG_FILES, Category, is_visible
@@ -281,6 +284,49 @@ class Dataset:
             raise FileExistsError(f"'{path}' already exists (use overwrite=True).")
         path.write_text(TEMPLATE, encoding="utf-8")
         return path
+
+    # --- retention ------------------------------------------------------
+
+    def purgeable(self) -> list[Path]:
+        """Edition folders beyond the retention of ``metadata.yaml``.
+
+        The editions older than the ``keep`` most recent ones of
+        ``retention: {keep: N}``; an empty list without retention.
+        """
+        keep = retention_keep(self.metadata())
+        if keep is None or self.category is not Category.SOURCES or self.is_file:
+            return []
+        editions = self.editions()
+        return [self.path / e for e in editions[: max(len(editions) - keep, 0)]]
+
+    def purge(self, apply: bool = False) -> list[Path]:
+        """Deletes the editions beyond the retention, with ``apply=True``.
+
+        Without ``apply``, only returns the edition folders that would be
+        deleted (see ``purgeable()``). The most recent editions are always
+        kept, and only a Sources dataset that can be downloaded again (a
+        ``download`` configuration in ``metadata.yaml``) is purged.
+
+        Raises:
+            ValueError: If the dataset is not a Sources folder, or has no
+                ``retention`` or no ``download`` configuration.
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        if self.category is not Category.SOURCES or self.is_file:
+            raise ValueError(f"{self!r}: only the editions of Sources are purged.")
+        data = self.metadata()
+        if retention_keep(data) is None:
+            raise ValueError(f"{self!r} has no retention in its metadata.yaml.")
+        if not is_downloadable(data):
+            raise ValueError(
+                f"{self!r} cannot be downloaded again: add its download "
+                "configuration to metadata.yaml before purging."
+            )
+        folders = self.purgeable()
+        if apply:
+            for folder in folders:
+                shutil.rmtree(folder)
+        return folders
 
     def provenance(self) -> dict | None:
         """The most recent valid provenance block of the Parquet files.
