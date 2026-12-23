@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.3.0 (2026-12-23)
 
 - New dependency: pyarrow (>=24), to read the schemas of Parquet files.
 - Datasets: a folder of a theme/category, `<theme>/<Sources|Data>/<dataset>/`,
