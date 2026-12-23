@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.9.0 (2026-12-23)
 
 - Documentation of the columns: read from the field metadata of the Parquet
   files (written with provenancehelpers 0.2.0) and from the new `columns` key
