@@ -84,8 +84,8 @@ assert catalog.check() == []
 A Sources dataset that can be downloaded again does not need to keep all its
 editions. Its `metadata.yaml` sets how many to keep, beside the `download`
 configuration used by urbandata-fr's `sync` (see its
-[synchronisation with a catalog](https://github.com/chourmo/urbandata-fr#synchronisation-avec-un-catalogue-cataloghelpers),
-in French). Without a `download` configuration, `purge()` refuses to delete
+[synchronisation with a catalog](https://chourmo.github.io/urbandata-fr/#synchronisation-with-a-cataloghelpers-catalog)).
+Without a `download` configuration, `purge()` refuses to delete
 anything.
 
 ```python

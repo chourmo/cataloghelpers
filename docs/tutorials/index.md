@@ -15,12 +15,13 @@ written (it is tested with the package).
   to give an agent, fixing problems until the checks pass.
 
 Downloading sources and converting them to Parquet are done by
-[urbandata-fr](https://github.com/chourmo/urbandata-fr) (documentation in
-French): see its sections on the
-[IGN Géoplateforme](https://github.com/chourmo/urbandata-fr#produits-de-lign-g%C3%A9oplateforme),
-[data.gouv.fr](https://github.com/chourmo/urbandata-fr#jeux-de-donn%C3%A9es-de-datagouvfr),
-the [synchronisation with a catalog](https://github.com/chourmo/urbandata-fr#synchronisation-avec-un-catalogue-cataloghelpers)
-and the [conversion to Parquet](https://github.com/chourmo/urbandata-fr#conversion-en-parquet).
+[urbandata-fr](https://chourmo.github.io/urbandata-fr/): see its sections on the
+[IGN Géoplateforme](https://chourmo.github.io/urbandata-fr/#ign-products-geoplateforme),
+[data.gouv.fr](https://chourmo.github.io/urbandata-fr/#datasets-of-data-gouv-fr),
+the [synchronisation with a catalog](https://chourmo.github.io/urbandata-fr/#synchronisation-with-a-cataloghelpers-catalog)
+and the [conversion to Parquet](https://chourmo.github.io/urbandata-fr/#conversion-to-parquet), and its tutorials
+[Downloading from data.gouv.fr](https://chourmo.github.io/urbandata-fr/tutorials/datagouv.html) and
+[Keeping a catalog up to date](https://chourmo.github.io/urbandata-fr/tutorials/catalog.html).
 
 ```{toctree}
 :hidden:

@@ -43,9 +43,8 @@ source.editions()  # ['2026-03']
 ```
 
 urbandata-fr can download the editions of a dataset directly into the catalog,
-from the IGN Géoplateforme or data.gouv.fr: see its
-[synchronisation with a catalog](https://github.com/chourmo/urbandata-fr#synchronisation-avec-un-catalogue-cataloghelpers)
-(in French).
+from the IGN Géoplateforme or data.gouv.fr: see its tutorial
+[Keeping a catalog up to date](https://chourmo.github.io/urbandata-fr/tutorials/catalog.html).
 
 ## Describe the source
 
@@ -82,7 +81,7 @@ counts = catalog.create_dataset("Mobility", "data", "bike_counts")
 convert(csv, counts.write_path("bike_counts.parquet"), edition="2026-03", dataset=source.ref)
 ```
 
-See [the conversion to Parquet](https://github.com/chourmo/urbandata-fr#conversion-en-parquet)
+See [the conversion to Parquet](https://chourmo.github.io/urbandata-fr/#conversion-to-parquet)
 of urbandata-fr. Without it, pyarrow does a simple conversion:
 
 ```python
