@@ -54,6 +54,7 @@ class ParquetInfo:
     """PROJJSON dict, ``"OGC:CRS84"`` when GeoParquet gives no CRS, or None."""
     provenance: dict | None = None
     """The provenance block (see provenancehelpers), as stored."""
+    geoparquet_version: str | None = None
 
 
 def parquet_info(path: Path) -> ParquetInfo:
@@ -61,15 +62,21 @@ def parquet_info(path: Path) -> ParquetInfo:
     metadata = pq.read_metadata(path)
     schema = metadata.schema.to_arrow_schema()
     columns = [(f.name, str(f.type)) for f in schema]
-    bbox, crs = None, None
+    bbox, crs, version = None, None, None
     geo = (schema.metadata or {}).get(b"geo")
     if geo:
         geo = json.loads(geo)
         column = geo.get("columns", {}).get(geo.get("primary_column"), {})
         bbox = column.get("bbox")
         crs = column.get("crs", "OGC:CRS84")
+        version = geo.get("version")
     return ParquetInfo(
-        columns, metadata.num_rows, bbox, crs, ph.from_metadata(schema.metadata)
+        columns,
+        metadata.num_rows,
+        bbox,
+        crs,
+        ph.from_metadata(schema.metadata),
+        version,
     )
 
 
@@ -276,6 +283,11 @@ def collection(dataset: Dataset) -> dict:
         if f.name not in CATALOG_FILES
         and f.relative_to(dataset.path).as_posix() not in documentation
     ]
+    latest = dataset.latest_snapshot()
+    if latest is not None:
+        result["cataloghelpers:snapshot"] = latest.number
+        if latest.schema_version is not None:
+            result["cataloghelpers:schema_version"] = latest.schema_version
     result["cataloghelpers:files"] = len(data_files)
     result["cataloghelpers:size"] = sum(f.stat().st_size for f in data_files)
 

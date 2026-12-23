@@ -54,6 +54,8 @@ RULES = {
     "empty": "dataset without files",
     "schema": "Parquet file whose schema differs from the dataset's first file",
     "unreadable": "Parquet file whose schema cannot be read",
+    "manifest": "invalid manifest, or two snapshots with the same number",
+    "schema-change": "columns removed or retyped since the last snapshot",
     "provenance": "Parquet file with an invalid or older provenance block",
     "geoparquet": "Parquet file with a WKB geometry column but no GeoParquet metadata",
     "metadata-missing": "dataset folder without metadata.yaml",
@@ -112,6 +114,7 @@ def check_datasets(
             if not files:
                 add(p, "empty", "The dataset has no files.")
             _check_metadata(root, dataset, add)
+            _check_snapshots(dataset, add)
             if category is Category.SOURCES:
                 for folder in dataset._subfolders():
                     if not is_edition_name(folder.name):
@@ -265,3 +268,41 @@ def _dataset_exists(root: Path, theme: str, category: Category, name: str) -> bo
         return bool(cat_path and _find_entry(cat_path, name, hidden="._"))
     except ValueError:
         return False
+
+
+def _check_snapshots(dataset: Dataset, add) -> None:
+    """Manifests are readable, their numbers unique, and the schema has not
+    lost or retyped columns since the last snapshot."""
+    from .manifest import manifest_files, read_snapshot, schema_changes
+
+    paths = manifest_files(dataset.path)
+    if not paths:
+        return
+    snapshots = []
+    for p in paths:
+        try:
+            snapshots.append(read_snapshot(p))
+        except ValueError as e:
+            add(p, "manifest", str(e))
+    numbers = Counter(s.number for s in snapshots)
+    for s in snapshots:
+        if numbers[s.number] > 1:
+            add(
+                s.path,
+                "manifest",
+                f"Snapshot {s.number} written twice (at the same time?).",
+            )
+    if not snapshots:
+        return
+    latest = max(snapshots, key=lambda s: (s.number, s.created))
+    try:
+        changes = schema_changes(latest.schema, dataset.schema())
+    except Exception:  # noqa: BLE001 - unreadable files are reported elsewhere
+        return
+    lost = changes["removed"] + changes["changed"]
+    if lost:
+        add(
+            dataset.path,
+            "schema-change",
+            f"Since snapshot {latest.number}: " + ", ".join(lost) + ".",
+        )

@@ -68,6 +68,12 @@ def readme(dataset: Dataset, collection: dict) -> str:
         facts.append(("Partitions", f"{len(dataset.partitions())} ({', '.join(keys)})"))
     files, size = collection["cataloghelpers:files"], collection["cataloghelpers:size"]
     facts.append(("Files", f"{files}, {_size(size)}"))
+    latest = dataset.latest_snapshot()
+    if latest is not None:
+        text = f"{latest.number}, {latest.created[:10]}"
+        if latest.tags:
+            text += f" ({', '.join(latest.tags)})"
+        facts.append(("Snapshot", text))
     if "table:row_count" in collection:
         facts.append(("Rows", f"{collection['table:row_count']:,}".replace(",", " ")))
 

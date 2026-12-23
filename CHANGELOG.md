@@ -4,6 +4,29 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 0.6.0 (2026-12-23)
+
+- Snapshots, append-only manifests as in Iceberg, in
+  `<dataset>/_manifest/<number>-<id>.json` (ignored by `files()` and pyarrow):
+  - `Dataset.write_snapshot(tags=(), checksum=False, allow_schema_change=False)`
+    lists the files of the dataset (path, size, date of change, edition,
+    partition; for Parquet files the row count, GeoParquet version and bbox;
+    SHA-256 with `checksum=True`) and the Parquet schema with its version.
+    Existing manifests are never modified; unique names keep two snapshots
+    written at the same time.
+  - Columns removed or retyped since the last snapshot raise
+    `SchemaChangeError` unless `allow_schema_change=True`; any schema change
+    increments `schema_version`.
+  - `Dataset.snapshots()`, `latest_snapshot(tag=None)` (a tag designates the
+    last snapshot that carries it; `latest` is implicit), `changes()` (files
+    added, removed or modified, and schema changes since the last snapshot),
+    `schema()`.
+- `inventory()`: `snapshot` column (number of the last snapshot).
+- README: "Snapshot" row; STAC: `cataloghelpers:snapshot` and
+  `cataloghelpers:schema_version`.
+- `check()` rules: `manifest` (invalid manifest, number written twice) and
+  `schema-change` (columns removed or retyped since the last snapshot).
+
 ## 0.5.0 (2026-12-23)
 
 - New dependency: provenancehelpers (>=0.1.0, urbandev channel), the

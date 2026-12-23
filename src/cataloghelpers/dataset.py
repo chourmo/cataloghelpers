@@ -1,7 +1,11 @@
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePath
+from typing import TYPE_CHECKING
+
+import provenancehelpers as ph
 
 from .metadata import (
     METADATA_FILE,
@@ -10,7 +14,10 @@ from .metadata import (
     load_metadata,
     validate_metadata,
 )
-from .names import Category, is_visible
+from .names import CATALOG_FILES, Category, is_visible
+
+if TYPE_CHECKING:
+    from .manifest import Snapshot
 
 EDITION_PATTERN = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
 """Edition folder names: an ISO date, ``2026``, ``2026-09`` or ``2026-03-15``."""
@@ -316,3 +323,159 @@ class Dataset:
             )
         path.write_text(content, encoding="utf-8")
         return path
+
+    # --- snapshots ------------------------------------------------------
+
+    def schema(self) -> list[list[str]] | None:
+        """Columns ``[name, type]`` of the first Parquet file, None if none."""
+        from .stac import parquet_info
+
+        files = self.files("*.parquet")
+        if not files:
+            return None
+        return [list(c) for c in parquet_info(files[0]).columns]
+
+    def snapshots(self) -> list["Snapshot"]:
+        """The snapshots of the dataset, oldest first.
+
+        Raises:
+            ValueError: If a manifest is invalid.
+        """
+        from .manifest import manifest_files, read_snapshot
+
+        if self.is_file:
+            return []
+        snapshots = [read_snapshot(p) for p in manifest_files(self.path)]
+        return sorted(snapshots, key=lambda s: (s.number, s.created))
+
+    def latest_snapshot(self, tag: str | None = None) -> "Snapshot | None":
+        """The last snapshot, or the last one with ``tag``; None if none."""
+        snapshots = self.snapshots()
+        if tag is not None and tag != "latest":
+            snapshots = [s for s in snapshots if tag in s.tags]
+        return snapshots[-1] if snapshots else None
+
+    def changes(self) -> dict:
+        """What changed since the last snapshot.
+
+        Returns a dict: ``added``, ``removed`` and ``modified`` file paths
+        (relative, size or date changed), and ``schema``, the columns
+        ``added``, ``removed`` and ``changed``. Everything is new without a
+        snapshot.
+        """
+        from .manifest import _iso, schema_changes
+
+        latest = self.latest_snapshot()
+        before = {f["path"]: f for f in (latest.files if latest else [])}
+        now = {
+            f.relative_to(self.path).as_posix(): f
+            for f in self.files()
+            if f.name not in CATALOG_FILES
+        }
+        modified = []
+        for path in sorted(set(now) & set(before)):
+            stat = now[path].stat()
+            entry = before[path]
+            same_date = _iso(stat.st_mtime) == entry["modified"]
+            if stat.st_size != entry["size"] or not same_date:
+                modified.append(path)
+        return {
+            "added": sorted(set(now) - set(before)),
+            "removed": sorted(set(before) - set(now)),
+            "modified": modified,
+            "schema": schema_changes(latest.schema if latest else None, self.schema()),
+        }
+
+    def write_snapshot(
+        self,
+        tags=(),
+        checksum: bool = False,
+        allow_schema_change: bool = False,
+    ) -> "Snapshot":
+        """Writes a manifest of the current files of the dataset.
+
+        Call it after writing the files. The manifest is a new file in
+        ``_manifest``; existing manifests are never modified.
+
+        Args:
+            tags: Tags of the snapshot (``"edition-2026"``…); ``latest`` is
+                implicit.
+            checksum: Adds the SHA-256 of each file (reads every file).
+            allow_schema_change: Accepts removed columns and changed types,
+                compared with the last snapshot (added columns always are).
+
+        Raises:
+            ValueError: If the dataset is a single file, or a tag is invalid.
+            SchemaChangeError: If columns were removed or retyped and
+                ``allow_schema_change`` is False.
+        """
+        from .manifest import (
+            MANIFEST_NAME,
+            MANIFEST_VERSION,
+            SchemaChangeError,
+            check_tags,
+            describe_file,
+            manifest_files,
+            new_manifest_path,
+            read_snapshot,
+            schema_changes,
+        )
+        from .stac import parquet_info
+
+        if self.is_file:
+            raise ValueError(f"{self!r} is a single file: move it into a folder.")
+        tags = check_tags(tags)
+
+        files = [f for f in self.files() if f.name not in CATALOG_FILES]
+        infos = {f: parquet_info(f) for f in files if f.suffix.lower() == ".parquet"}
+        schema = [list(c) for c in infos[min(infos)].columns] if infos else None
+
+        previous = self.latest_snapshot()
+        changes = schema_changes(previous.schema if previous else None, schema)
+        if previous is not None and (changes["removed"] or changes["changed"]):
+            if not allow_schema_change:
+                raise SchemaChangeError(changes)
+        if schema is None:
+            schema_version = None
+        elif previous is None or previous.schema_version is None:
+            schema_version = 1
+        elif any(changes.values()):
+            schema_version = previous.schema_version + 1
+        else:
+            schema_version = previous.schema_version
+
+        entries = []
+        for f in files:
+            relative = f.relative_to(self.path)
+            entry = describe_file(f, relative.as_posix(), checksum, infos.get(f))
+            if len(relative.parts) > 1 and is_edition_name(relative.parts[0]):
+                entry["edition"] = relative.parts[0]
+            partition = _partition_values(relative)
+            if partition:
+                entry["partition"] = partition
+            entries.append(entry)
+
+        numbers = [
+            int(MANIFEST_NAME.match(p.name)["number"])
+            for p in manifest_files(self.path)
+        ]
+        number = max(numbers, default=0) + 1
+        data = {
+            "manifest_version": MANIFEST_VERSION,
+            "snapshot": number,
+            "created": ph.now(),
+            "parent": previous.path.name if previous else None,
+            "tags": tags,
+            "schema_version": schema_version,
+            "schema": schema,
+        }
+        if previous is not None and any(changes.values()):
+            data["schema_changes"] = changes
+        data["files"] = entries
+
+        path = new_manifest_path(self.path, number)
+        path.parent.mkdir(exist_ok=True)
+        with path.open("x", encoding="utf-8") as f:  # never overwrites
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        return read_snapshot(path)
