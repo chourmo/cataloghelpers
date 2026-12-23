@@ -90,6 +90,33 @@ rule). `month` and `day` give `2026-03` and `2026-03-15`; a timestamp with a
 time zone is taken in UTC. Keys not computed from a column (`edition`, `zone`)
 are not declared; a column of an `identity` key may be absent from the files.
 
+## Columns
+
+A column is documented in the metadata of its Parquet field, by the library
+that writes the file (`attach_columns` of provenancehelpers), or by hand in the
+`columns` key of `metadata.yaml`, which wins column by column (useful for
+Sources files and for files written without documentation):
+
+```yaml
+columns:
+  length: {description: Length of the section, unit: m}
+  facility:
+    description: Type of cycling facility
+    values: {P: Path, L: Lane}   # codes and their labels
+    source_column: FACILITY      # name in the source
+```
+
+```python
+roads.columns()  # {name: {description, unit, values, source_column}}
+print(roads.columns_template())  # the columns key to paste and fill in
+```
+
+The README shows the description, the unit and the source column of each
+column, and lists the codes; the STAC collection gives the descriptions
+(`table:columns`). `check()` reports a documented column absent from the files,
+and the undocumented columns of a partly documented Data dataset (`columns`
+rule); a dataset without any documentation is not reported.
+
 ## Provenance
 
 Data files describe how they were made with the provenance block of

@@ -18,6 +18,11 @@ def _size(n: int) -> str:
     raise AssertionError  # pragma: no cover
 
 
+def _cell(text: str) -> str:
+    """A text on one line, usable in a Markdown table cell."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
 def readme(dataset: Dataset, collection: dict) -> str:
     """The README of a dataset, from its metadata and its STAC collection."""
     meta = dataset.metadata() or {}
@@ -87,10 +92,40 @@ def readme(dataset: Dataset, collection: dict) -> str:
     lines += ["| | |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in facts]
 
-    columns = collection.get("table:columns")
-    if columns:
-        lines += ["", "## Columns", "", "| Name | Type |", "|---|---|"]
-        lines += [f"| `{c['name']}` | `{c['type']}` |" for c in columns]
+    documented = dataset.columns()
+    # the columns of the files, or those of metadata.yaml when there is no
+    # Parquet file (a Sources dataset)
+    rows = [
+        (c["name"], f"`{c['type']}`") for c in collection.get("table:columns", [])
+    ] or [(name, None) for name in documented]
+    if rows:
+        typed = rows[0][1] is not None
+        source = any("source_column" in documented.get(n, {}) for n, _ in rows)
+        header = ["Name"] + ["Type"] * typed
+        if any(n in documented for n, _ in rows):
+            header += ["Description", "Unit"] + ["Source"] * source
+        lines += ["", "## Columns", ""]
+        lines += ["| " + " | ".join(header) + " |", "|---" * len(header) + "|"]
+        for name, type_ in rows:
+            doc = documented.get(name, {})
+            cells = [f"`{name}`"] + [type_] * typed
+            if len(header) > 1 + typed:
+                cells += [_cell(doc.get("description", "")), _cell(doc.get("unit", ""))]
+            if source:
+                original = doc.get("source_column")
+                cells.append(f"`{_cell(original)}`" if original else "")
+            lines.append("| " + " | ".join(cells) + " |")
+    names = {n for n, _ in rows}
+    coded = {
+        n: d["values"] for n, d in documented.items() if d.get("values") and n in names
+    }
+    if coded:
+        lines += ["", "## Values", ""]
+        for name, values in coded.items():
+            lines += [f"`{name}`:", ""]
+            lines += [f"- `{code}`: {_cell(label)}" for code, label in values.items()]
+            lines.append("")
+        lines.pop()
 
     documentation = meta.get("documentation")
     if documentation:

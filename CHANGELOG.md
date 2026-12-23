@@ -4,6 +4,20 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 0.9.0 (2026-12-23)
+
+- Documentation of the columns: read from the field metadata of the Parquet
+  files (written with provenancehelpers 0.2.0) and from the new `columns` key
+  of `metadata.yaml` (validated), which wins column by column.
+- `Dataset.columns()` and `Dataset.columns_template()`, the `columns` key to
+  paste into `metadata.yaml`, prefilled with the current documentation.
+- The README shows the description, unit and source column of the columns and
+  lists their codes; the STAC `table:columns` give the descriptions.
+- `check()` rule `columns`: a documented column absent from the files, or
+  undocumented columns in a partly documented Data dataset.
+- The metadata template shows the `columns` key.
+- Requires provenancehelpers 0.2.0 or later.
+
 ## 0.8.0 (2026-12-23)
 
 - Declared partitioning of a Data dataset: `partitioning` in `metadata.yaml`

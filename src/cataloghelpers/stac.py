@@ -9,12 +9,13 @@ otherwise the whole world is given.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import provenancehelpers as ph
 import pyarrow.parquet as pq
 
+from .columns import merge_columns
 from .dataset import Dataset
 from .metadata import parse_reference, to_datetime
 from .names import CATALOG_FILES
@@ -56,6 +57,8 @@ class ParquetInfo:
     provenance: dict | None = None
     """The provenance block (see provenancehelpers), as stored."""
     geoparquet_version: str | None = None
+    documented: dict = field(default_factory=dict)
+    """The documentation of the columns in the field metadata, by name."""
 
 
 def parquet_info(path: Path) -> ParquetInfo:
@@ -78,6 +81,7 @@ def parquet_info(path: Path) -> ParquetInfo:
         crs,
         ph.from_metadata(schema.metadata),
         version,
+        ph.columns_from_schema(schema),
     )
 
 
@@ -268,9 +272,15 @@ def collection(dataset: Dataset) -> dict:
 
     if infos:
         first = infos[min(infos)]
-        result["table:columns"] = [
-            {"name": name, "type": type_} for name, type_ in first.columns
-        ]
+        documented = merge_columns(
+            [name for name, _ in first.columns], first.documented, meta.get("columns")
+        )
+        result["table:columns"] = []
+        for name, type_ in first.columns:
+            column = {"name": name, "type": type_}
+            if name in documented:
+                column["description"] = documented[name]["description"]
+            result["table:columns"].append(column)
         result["table:row_count"] = sum(i.row_count for i in infos.values())
     if editions:
         result["cataloghelpers:editions"] = editions
