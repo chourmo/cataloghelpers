@@ -1,6 +1,6 @@
 [project]
 name = "cataloghelpers"
-version = "0.10.0"
+version = "1.0.0"
 description = "Helpers for a simple directory-based data catalog"
 license = "MIT"
 readme = "README.md"
@@ -19,7 +19,7 @@ preview = ["pixi-build"]
 
 [tool.pixi.package]
 name = "cataloghelpers"
-version = "0.10.0"
+version = "1.0.0"
 
 [tool.pixi.package.build]
 backend = { name = "pixi-build-python", version = "0.*" }

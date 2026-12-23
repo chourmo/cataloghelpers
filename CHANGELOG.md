@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.0.0 (2026-12-23)
 
 - Documentation site, built with Sphinx and published on GitHub Pages:
   <https://chourmo.github.io/cataloghelpers/>. User guide (the README), API
