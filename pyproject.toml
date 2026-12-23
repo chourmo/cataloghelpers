@@ -31,13 +31,13 @@ hatchling = "==1.26.3"
 python = ">=3.11"
 pyarrow = ">=24.0.0,<27"
 pyyaml = ">=6.0.1,<7"
-provenancehelpers = ">=0.1.0,<0.2"
+provenancehelpers = ">=0.2.0,<0.3"
 
 [tool.pixi.dependencies]
 python = ">=3.11,<3.15"
 pyarrow = ">=26.0.1,<27"
 pyyaml = ">=6.0.5,<7"
-provenancehelpers = { version = ">=0.1.0,<0.2", channel = "https://prefix.dev/urbandev" }
+provenancehelpers = { version = ">=0.2.0,<0.3", channel = "https://prefix.dev/urbandev" }
 pytest = ">=9.2.0,<10"
 ruff = ">=0.17.8,<0.18"
 # tests only: reading the STAC files, WGS 84 extents
@@ -53,7 +53,7 @@ cataloghelpers = { path = ".", editable = true }
 python = "3.11.*"
 pyarrow = "24.0.0.*"
 pyyaml = "6.0.1.*"
-provenancehelpers = { version = "0.1.0.*", channel = "https://prefix.dev/urbandev" }
+provenancehelpers = { version = "0.2.0.*", channel = "https://prefix.dev/urbandev" }
 pytest = ">=9.2.0,<10"
 
 [tool.pixi.feature.oldest.pypi-dependencies]

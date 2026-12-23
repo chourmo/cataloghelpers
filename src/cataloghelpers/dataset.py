@@ -338,6 +338,46 @@ class Dataset:
 
         return latest_provenance(parquet_info(f) for f in self.files("*.parquet"))
 
+    def columns(self) -> dict[str, dict]:
+        """The documentation of the columns, by name.
+
+        Read from the field metadata of the first Parquet file and from the
+        ``columns`` key of ``metadata.yaml``, which replaces the documentation
+        of the files column by column. The columns of the files come first,
+        in their order. Only documented columns are returned.
+
+        Raises:
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        from .columns import merge_columns
+        from .stac import parquet_info
+
+        files = self.files("*.parquet")
+        info = parquet_info(files[0]) if files else None
+        return merge_columns(
+            [name for name, _ in info.columns] if info else [],
+            info.documented if info else {},
+            (self.metadata() or {}).get("columns"),
+        )
+
+    def columns_template(self) -> str:
+        """The ``columns`` key of a ``metadata.yaml``, to paste and fill in.
+
+        Lists the columns of the first Parquet file with their type (as a
+        comment) and their current documentation; the undocumented ones get
+        an empty description to fill in. Nothing is written.
+
+        Raises:
+            ValueError: If the dataset has no Parquet file.
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        from .columns import columns_template
+
+        schema = self.schema()
+        if schema is None:
+            raise ValueError(f"{self!r} has no Parquet file.")
+        return columns_template([tuple(c) for c in schema], self.columns())
+
     def collection(self) -> dict:
         """The STAC collection of the dataset (see ``stac.collection``)."""
         from .stac import collection

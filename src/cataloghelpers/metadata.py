@@ -7,6 +7,7 @@ Keys are in English and keep the meaning of their STAC equivalent, so that
 import datetime as dt
 from pathlib import Path, PurePath
 
+import provenancehelpers as ph
 import yaml
 
 from .names import Category
@@ -27,6 +28,7 @@ OPTIONAL_KEYS = (
     "download",
     "retention",
     "partitioning",
+    "columns",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
 """The provider roles of STAC."""
@@ -55,6 +57,12 @@ providers:                  # roles: producer, licensor, processor, host
 # retention: {keep: 1}      # Sources: editions kept by purge(); needs download
 # partitioning:             # Data: partition keys computed from a column
 #   year: {column: date, transform: year}   # identity, year, month or day
+# columns:                  # documentation of the columns (see columns_template())
+#   length: {description: Length of the section, unit: m}
+#   facility:
+#     description: Type of cycling facility
+#     values: {P: Path, L: Lane}   # codes and their labels
+#     source_column: FACILITY      # name in the source
 """
 """Content written by ``Dataset.write_metadata_template()``."""
 
@@ -209,6 +217,8 @@ def validate_metadata(data: dict) -> list[str]:
 
     if "partitioning" in data:
         problems += validate_partitioning(data["partitioning"])
+    if "columns" in data:
+        problems += ph.validate_columns(data["columns"])
     return problems
 
 

@@ -72,6 +72,8 @@ RULES = {
     "purgeable": "Sources edition beyond the retention, to delete with purge()",
     "partitioning": "declared partitioning absent from the folders or not matching "
     "the values of the files",
+    "columns": "documented column absent from the files, or columns without "
+    "documentation in a partly documented dataset",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -139,6 +141,7 @@ def check_datasets(
             else:
                 _check_partitions(dataset, add)
                 _check_partitioning(dataset, data, files, add)
+                _check_columns(dataset, data, files, add)
 
         for f in files:
             if f.name in METADATA_NAMES:
@@ -276,6 +279,38 @@ def _check_partitioning(
             continue
         for problem in problems:
             add(f, "partitioning", problem)
+
+
+def _check_columns(dataset: Dataset, data: dict | None, files: list[Path], add):
+    """The columns of ``metadata.yaml`` are in the files, and a dataset with
+    documented columns documents all of them (first Parquet file)."""
+    from .columns import merge_columns
+    from .stac import parquet_info
+
+    parquet = [f for f in files if f.suffix.lower() == ".parquet"]
+    if not parquet:
+        return
+    try:
+        info = parquet_info(min(parquet))
+    except Exception:  # noqa: BLE001 - unreadable files are reported elsewhere
+        return
+    names = [name for name, _ in info.columns]
+    declared = (data or {}).get("columns") or {}
+    for name in declared:
+        if name not in names:
+            add(
+                dataset.metadata_path,
+                "columns",
+                f"Documented column '{name}' is not in the files.",
+            )
+    documented = merge_columns(names, info.documented, declared)
+    missing = [name for name in names if name not in documented]
+    if missing and len(missing) < len(names):
+        add(
+            dataset.path,
+            "columns",
+            f"Columns without documentation: {', '.join(missing)}.",
+        )
 
 
 def _check_metadata(root: Path, dataset: Dataset, add) -> dict | None:
