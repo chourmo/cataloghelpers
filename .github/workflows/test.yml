@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
 
     steps:
@@ -28,4 +28,39 @@ jobs:
         run: |
           pixi run python -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb")); assert p["project"]["version"] == p["tool"]["pixi"]["package"]["version"], "Pixi package version must match project.version"'
 
-      - run: pixi run test
+      - name: Check the oldest Python
+        run: |
+          pixi run python - <<'PY'
+          import re, tomllib
+          p = tomllib.load(open("pyproject.toml", "rb"))
+          python = re.match(r">= ?([0-9.]+)", p["project"]["requires-python"]).group(1)
+          run = p["tool"]["pixi"]["package"]["run-dependencies"]["python"]
+          assert run == f">={python}", f"run-dependencies python {run} != >={python}"
+          oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]["python"]
+          assert oldest == f"{python}.*", f"oldest python {oldest} != {python}.*"
+          PY
+
+      - run: pixi run lint
+
+      - run: pixi run ruff format --check src tests
+
+  test:
+    # the latest versions (default environment) and the oldest supported ones
+    # (Python 3.11)
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [default, oldest]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.86.0
+          cache: true
+          locked: true
+          environments: ${{ matrix.environment }}
+
+      - run: pixi run -e ${{ matrix.environment }} pytest
