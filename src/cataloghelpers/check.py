@@ -3,19 +3,22 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .dataset import Dataset, is_edition_name, parse_partition
-from .names import Category, is_visible
+from .metadata import MetadataError, load_metadata, parse_reference, validate_metadata
+from .names import CATALOG_FILES, Category, is_visible
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
 """File formats allowed in Data: (Geo)Parquet, and COG for rasters (the COG
 layout itself is not checked)."""
 
-METADATA_NAMES = frozenset(
-    {"metadata.yaml", "README.md", "collection.json", "catalog.json"}
-)
+METADATA_NAMES = CATALOG_FILES
 """Catalog files allowed anywhere, beside the data."""
+
+GEOMETRY_NAMES = frozenset({"geometry", "geom", "wkb_geometry"})
+"""Names of a WKB geometry column, checked for GeoParquet metadata."""
 
 VERSION_PATTERN = re.compile(r"(?:^|[\s_.-])v\d+(?:[\s_.-]|$)", re.IGNORECASE)
 """A version in a name: "resultats v7", "file_v2.csv"."""
@@ -50,6 +53,9 @@ RULES = {
     "empty": "dataset without files",
     "schema": "Parquet file whose schema differs from the dataset's first file",
     "unreadable": "Parquet file whose schema cannot be read",
+    "geoparquet": "Parquet file with a WKB geometry column but no GeoParquet metadata",
+    "metadata-missing": "dataset folder without metadata.yaml",
+    "metadata": "invalid metadata.yaml, or a reference to a missing dataset or file",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -103,6 +109,7 @@ def check_datasets(
             files = _visible_files(p)
             if not files:
                 add(p, "empty", "The dataset has no files.")
+            _check_metadata(root, dataset, add)
             if category is Category.SOURCES:
                 for folder in dataset._subfolders():
                     if not is_edition_name(folder.name):
@@ -188,6 +195,16 @@ def _check_schemas(files: list[Path], add) -> None:
         except Exception as e:  # noqa: BLE001 - any reading error is reported
             add(f, "unreadable", f"Schema cannot be read: {e}")
             continue
+        if b"geo" not in (schema.metadata or {}) and any(
+            field.name in GEOMETRY_NAMES
+            and (pa.types.is_binary(field.type) or pa.types.is_large_binary(field.type))
+            for field in schema
+        ):
+            add(
+                f,
+                "geoparquet",
+                "No GeoParquet metadata (CRS, bbox): write it with geopandas.",
+            )
         columns = [(field.name, field.type) for field in schema]
         if reference is None:
             reference = (f, columns)
@@ -197,3 +214,41 @@ def _check_schemas(files: list[Path], add) -> None:
                 "schema",
                 f"Columns differ from those of '{reference[0].name}'.",
             )
+
+
+def _check_metadata(root: Path, dataset: Dataset, add) -> None:
+    """``metadata.yaml`` exists, is valid, and its references exist."""
+    path = dataset.metadata_path
+    if not path.is_file():
+        add(dataset.path, "metadata-missing", "Add a metadata.yaml.")
+        return
+    try:
+        data = load_metadata(path)
+    except MetadataError as e:
+        for problem in e.problems:
+            add(path, "metadata", problem.capitalize() + ".")
+        return
+    for problem in validate_metadata(data):
+        add(path, "metadata", problem[0].upper() + problem[1:] + ".")
+
+    for name in data.get("documentation") or []:
+        if isinstance(name, str) and not (dataset.path / name).is_file():
+            add(path, "metadata", f"Documentation '{name}' does not exist.")
+    for ref in data.get("derived_from") or []:
+        try:
+            theme, category, name = parse_reference(ref)
+        except (ValueError, AttributeError):
+            continue  # already reported by validate_metadata
+        if not _dataset_exists(root, theme, category, name):
+            add(path, "metadata", f"Dataset '{ref}' of derived_from does not exist.")
+
+
+def _dataset_exists(root: Path, theme: str, category: Category, name: str) -> bool:
+    from .names import _find_dir, _find_entry
+
+    try:
+        theme_path = _find_dir(root, theme)
+        cat_path = theme_path and _find_dir(theme_path, category.value)
+        return bool(cat_path and _find_entry(cat_path, name, hidden="._"))
+    except ValueError:
+        return False

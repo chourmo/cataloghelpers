@@ -2,6 +2,11 @@ import unicodedata
 from enum import StrEnum
 from pathlib import Path, PurePath
 
+CATALOG_FILES = frozenset(
+    {"metadata.yaml", "README.md", "collection.json", "catalog.json"}
+)
+"""Files of the catalog itself, allowed beside the data of a dataset."""
+
 
 def is_visible(name: str) -> bool:
     """False for names ignored in datasets: starting with ``.`` or ``_``.

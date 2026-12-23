@@ -43,6 +43,33 @@ cat.inventory()  # one row per dataset and edition, a table in marimo
 cat.check()  # layout problems: loose files, formats, names, partitions, schemas
 ```
 
+## Metadata
+
+Each dataset folder has a `metadata.yaml`, written by hand (keys aligned on
+STAC); `dataset.write_metadata_template()` writes one to fill in:
+
+```yaml
+metadata_version: 1
+title: BD TOPO D013
+description: Topographic database of IGN, department 13.
+license: etalab-2.0  # an SPDX identifier, or other
+providers:
+  - name: IGN
+    roles: [producer, licensor]
+    url: https://www.ign.fr
+via: https://geoservices.ign.fr/bdtopo
+derived_from: [Theme/Sources/dataset]  # for a Data dataset
+documentation: [documentation.pdf]
+```
+
+From these files and the data, cataloghelpers generates a `README.md` per
+dataset and a static STAC catalog with relative links:
+
+```python
+cat.write_readmes()
+cat.write_stac()  # collection.json per dataset, catalog.json per theme and root
+```
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the

@@ -250,7 +250,8 @@ def test_inventory_empty_folder(catalog):
 
 
 def rules(issues):
-    return sorted((i.path, i.rule) for i in issues)
+    """The issues, without the missing metadata.yaml (see test_metadata.py)."""
+    return sorted((i.path, i.rule) for i in issues if i.rule != "metadata-missing")
 
 
 def test_check_clean_catalog(tmp_path):
@@ -258,11 +259,12 @@ def test_check_clean_catalog(tmp_path):
     cat.create_theme("roads")
     ds = cat.create_dataset("roads", "sources", "bdtopo")
     (ds.new_edition("2026") / "roads.gpkg").write_text("x")
-    (ds.path / "metadata.yaml").write_text("x")
     data = cat.create_dataset("roads", "data", "network")
     write_parquet(data.partition_path(year=2026) / "data-0.parquet")
     write_parquet(data.partition_path(year=2025) / "data-0.parquet")
     (data.path / "README.md").write_text("x")
+    ds.write_metadata_template()
+    data.write_metadata_template()
     assert cat.check() == []
 
 
