@@ -149,8 +149,21 @@ def test_default_config_root_not_a_string(config_home):
 def test_themes_sorted_and_hidden_ignored(catalog):
     catalog.create_theme("air")
     (catalog.path / ".git").mkdir()
+    (catalog.path / "_archive").mkdir()
     (catalog.path / "notes.txt").write_text("")
     assert catalog.themes() == ["air", "roads"]
+
+
+def test_underscore_folder_is_not_a_theme(catalog):
+    kept = catalog.path / "_archive" / "roads" / "Sources" / "old.csv"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("")
+    assert "_archive" not in catalog
+    with pytest.raises(ValueError):
+        catalog.get_theme_path("_archive")
+    assert kept not in catalog.find("*.csv")
+    assert all(not i.path.startswith("_archive") for i in catalog.check())
+    assert all(row["theme"] != "_archive" for row in catalog.inventory())
 
 
 def test_contains(catalog):
@@ -169,7 +182,7 @@ def test_create_theme_is_idempotent(catalog):
     assert (path / "Data" / "a.csv").exists()
 
 
-@pytest.mark.parametrize("name", ["", ".hidden", "a/b", ".."])
+@pytest.mark.parametrize("name", ["", ".hidden", "_archive", "a/b", ".."])
 def test_create_theme_rejects_bad_names(catalog, name):
     with pytest.raises(ValueError):
         catalog.create_theme(name)

@@ -17,7 +17,9 @@ path = cat.write_path("roads", "data", "2026/roads.parquet")
 
 Theme and category names are compared in Unicode NFC and without case, so
 `"périmètres"` finds a `Périmètres` folder whatever the normalization of its name
-on disk.
+on disk. Folders whose name starts with `.` or `_` are ignored at every level
+(themes, datasets, editions, partitions), as pyarrow does: a `_archive` folder
+at the root can keep files out of the catalog.
 
 ## Datasets
 
