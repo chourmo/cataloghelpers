@@ -2,7 +2,7 @@ import unicodedata
 
 import pytest
 
-from cataloghelpers.catalog import Catalog, Category, config_path
+from cataloghelpers import Catalog, Category, NotFoundError, config_path
 
 NFC = unicodedata.normalize("NFC", "Périmètres")
 NFD = unicodedata.normalize("NFD", "Périmètres")
@@ -159,8 +159,8 @@ def test_underscore_folder_is_not_a_theme(catalog):
     kept.parent.mkdir(parents=True)
     kept.write_text("")
     assert "_archive" not in catalog
-    with pytest.raises(ValueError):
-        catalog.get_theme_path("_archive")
+    with pytest.raises(NotFoundError):
+        catalog.theme_path("_archive")
     assert kept not in catalog.find("*.csv")
     assert all(not i.path.startswith("_archive") for i in catalog.check())
     assert all(row["theme"] != "_archive" for row in catalog.inventory())
@@ -168,6 +168,13 @@ def test_underscore_folder_is_not_a_theme(catalog):
 
 def test_contains(catalog):
     assert "roads" in catalog
+    catalog.create_dataset("roads", "data", "network")
+    assert "roads/data/network" in catalog
+    assert "roads/Data/a.csv" in catalog
+    assert "roads/data/missing" not in catalog
+    assert "missing/data/network" not in catalog
+    assert "roads/data" not in catalog
+    assert "roads/other/network" not in catalog
     assert "missing" not in catalog
     assert ".." not in catalog
 
@@ -207,9 +214,9 @@ def test_themes_are_nfc(accented):
 @pytest.mark.parametrize("name", [NFC, NFD, NFC.upper(), NFC.lower()])
 def test_theme_lookup_normalization_and_case(accented, name):
     assert name in accented
-    path = accented.get_theme_path(name, "data")
+    path = accented.theme_path(name, "data")
     assert unicodedata.normalize("NFC", path.parent.name) == NFC
-    assert [p.name for p in accented.list_files(name, "data")] == ["epci.parquet"]
+    assert [p.name for p in path.iterdir()] == ["epci.parquet"]
 
 
 def test_theme_lookup_keeps_accents(accented):
@@ -218,7 +225,7 @@ def test_theme_lookup_keeps_accents(accented):
 
 def test_theme_lookup_case(catalog):
     assert "ROADS" in catalog
-    assert catalog.get_theme_path("Roads") == catalog.path / "roads"
+    assert catalog.theme_path("Roads") == catalog.path / "roads"
 
 
 def test_create_theme_reuses_existing_folder(accented):
@@ -234,7 +241,7 @@ def test_create_theme_is_nfc(catalog):
 
 def test_category_folder_case(catalog):
     (catalog.path / "bare" / "data").mkdir(parents=True)
-    assert catalog.get_theme_path("bare", "Data").name == "data"
+    assert catalog.theme_path("bare", "Data").name == "data"
 
 
 def test_ambiguous_theme(catalog):
@@ -242,7 +249,7 @@ def test_ambiguous_theme(catalog):
         pytest.skip("needs a case-sensitive file system")
     (catalog.path / "Roads").mkdir()
     with pytest.raises(ValueError, match="ambiguous"):
-        catalog.get_theme_path("roads")
+        catalog.theme_path("roads")
 
 
 def test_find_in_accented_theme(accented):
@@ -252,93 +259,35 @@ def test_find_in_accented_theme(accented):
     ]
 
 
-# --- get_theme_path -----------------------------------------------------
+# --- theme_path -----------------------------------------------------
 
 
-def test_get_theme_path_without_category(catalog):
-    assert catalog.get_theme_path("roads") == catalog.path / "roads"
+def test_theme_path_without_category(catalog):
+    assert catalog.theme_path("roads") == catalog.path / "roads"
 
 
 @pytest.mark.parametrize("category", ["data", "DATA", "Data", Category.DATA])
-def test_get_theme_path_category_case_insensitive(catalog, category):
-    assert catalog.get_theme_path("roads", category) == catalog.path / "roads" / "Data"
+def test_theme_path_category_case_insensitive(catalog, category):
+    assert catalog.theme_path("roads", category) == catalog.path / "roads" / "Data"
 
 
-def test_get_theme_path_unknown_theme(catalog):
-    with pytest.raises(ValueError, match="does not exist"):
-        catalog.get_theme_path("missing")
+def test_theme_path_unknown_theme(catalog):
+    with pytest.raises(NotFoundError, match="does not exist"):
+        catalog.theme_path("missing")
 
 
-def test_get_theme_path_invalid_category(catalog):
+def test_theme_path_invalid_category(catalog):
     with pytest.raises(ValueError, match="not valid"):
-        catalog.get_theme_path("roads", "other")
+        catalog.theme_path("roads", "other")
 
 
-def test_get_theme_path_missing_category_folder(catalog):
+def test_theme_path_missing_category_folder(catalog):
     (catalog.path / "bare").mkdir()
-    with pytest.raises(FileNotFoundError, match="Sources"):
-        catalog.get_theme_path("bare", "sources")
+    with pytest.raises(NotFoundError, match="Sources"):
+        catalog.theme_path("bare", "sources")
 
 
 # --- files --------------------------------------------------------------
-
-
-def test_list_files(catalog):
-    names = [p.name for p in catalog.list_files("roads", "data")]
-    assert names == ["a.csv", "b.parquet"]
-    assert [p.name for p in catalog.list_files("roads", "data", "*.csv")] == ["a.csv"]
-    assert catalog.list_files("roads", "sources") == []
-
-
-def test_get_file(catalog):
-    p = catalog.get_file("roads", "data", "a.csv")
-    assert p.read_text() == "a"
-
-
-def test_get_file_missing(catalog):
-    with pytest.raises(FileNotFoundError):
-        catalog.get_file("roads", "data", "nope.csv")
-
-
-def test_get_file_rejects_directory(catalog):
-    (catalog.path / "roads" / "Data" / "sub").mkdir()
-    with pytest.raises(FileNotFoundError):
-        catalog.get_file("roads", "data", "sub")
-
-
-def test_get_file_blocks_path_traversal(catalog, tmp_path):
-    (tmp_path / "secret.txt").write_text("secret")
-    with pytest.raises(ValueError, match="outside"):
-        catalog.get_file("roads", "data", "../../../secret.txt")
-
-
-def test_add_file(catalog, tmp_path):
-    src = tmp_path / "new.csv"
-    src.write_text("new")
-    dest = catalog.add_file("roads", "sources", src)
-    assert dest == catalog.path / "roads" / "Sources" / "new.csv"
-    assert dest.read_text() == "new"
-
-
-def test_add_file_overwrite(catalog, tmp_path):
-    src = tmp_path / "a.csv"
-    src.write_text("updated")
-    with pytest.raises(FileExistsError):
-        catalog.add_file("roads", "data", src)
-    catalog.add_file("roads", "data", src, overwrite=True)
-    assert catalog.get_file("roads", "data", "a.csv").read_text() == "updated"
-
-
-def test_add_file_missing_source(catalog, tmp_path):
-    with pytest.raises(FileNotFoundError):
-        catalog.add_file("roads", "data", tmp_path / "ghost.csv")
-
-
-def test_add_file_creates_category_folder(catalog, tmp_path):
-    (catalog.path / "bare").mkdir()
-    src = tmp_path / "raw.csv"
-    src.write_text("raw")
-    assert catalog.add_file("bare", "sources", src).read_text() == "raw"
 
 
 def test_find(catalog):
@@ -348,53 +297,86 @@ def test_find(catalog):
     assert names == ["a.csv", "c.csv"]
 
 
-# --- write_path ---------------------------------------------------------
+def test_find_ignores_hidden(catalog):
+    data = catalog.path / "roads" / "Data"
+    for hidden in ("_manifest/000001-0a1b2c3d.json", ".cache/x.json", "_old.json"):
+        (data / hidden).parent.mkdir(parents=True, exist_ok=True)
+        (data / hidden).write_text("{}")
+    (data / "network").mkdir()
+    (data / "network" / "kept.json").write_text("{}")
+    assert [p.name for p in catalog.find("*.json")] == ["kept.json"]
 
 
-def test_write_path(catalog):
-    path = catalog.write_path("roads", "data", "new.parquet")
-    assert path == catalog.path / "roads" / "Data" / "new.parquet"
-    assert not path.exists()
+# --- datasets by reference and summary ----------------------------------
 
 
-def test_write_path_creates_sub_folders(catalog):
-    path = catalog.write_path("roads", "data", "2026/week=3/new.parquet")
-    assert path.parent == catalog.path / "roads" / "Data" / "2026" / "week=3"
-    assert path.parent.is_dir()
+def test_dataset_by_reference(catalog):
+    ds = catalog.create_dataset("roads", "data", "network")
+    assert catalog.dataset("roads/data/network") == ds
+    assert catalog.dataset("ROADS/Data/Network").path == ds.path
+    assert ds.ref == "roads/Data/network"
+    assert catalog.dataset(ds.ref) == ds
 
 
-def test_write_path_creates_category_folder(catalog):
-    (catalog.path / "bare").mkdir()
-    path = catalog.write_path("bare", "sources", "raw.zip")
-    assert path == catalog.path / "bare" / "Sources" / "raw.zip"
-    assert path.parent.is_dir()
+@pytest.mark.parametrize("args", [("roads/data",), ("roads", "data"), ("a/b/c/d",)])
+def test_dataset_bad_reference(catalog, args):
+    with pytest.raises(ValueError):
+        catalog.dataset(*args)
+
+
+def test_datasets(catalog):
+    catalog.create_theme("air")
+    catalog.create_dataset("air", "sources", "stations")
+    catalog.create_dataset("roads", "sources", "bdtopo")
+    refs = [d.ref for d in catalog.datasets()]
+    assert refs == [
+        "air/Sources/stations",
+        "roads/Sources/bdtopo",
+        "roads/Data/a.csv",
+        "roads/Data/b.parquet",
+    ]
+    assert [d.ref for d in catalog.datasets("roads")] == refs[1:]
+    assert [d.ref for d in catalog.datasets(category="sources")] == refs[:2]
+    assert [d.ref for d in catalog.datasets("roads", "data")] == refs[2:]
+    with pytest.raises(NotFoundError):
+        catalog.datasets("missing")
+
+
+def test_options_are_keywords(catalog):
+    with pytest.raises(TypeError):
+        Catalog(catalog.path, True)
+    with pytest.raises(TypeError):
+        catalog.purge("roads", True)
+
+
+def test_summary(catalog):
+    ds = catalog.create_dataset("roads", "sources", "bdtopo")
+    ds.add_file(catalog.path / "roads" / "Data" / "a.csv", edition="2026-03")
+    (ds.path / "metadata.yaml").write_text(
+        "metadata_version: 1\ntitle: BD TOPO\ndescription: >\n  Roads of France."
+        " Second sentence.\nlicense: etalab-2.0\nnotes: Check the dates.\n"
+    )
+    text = catalog.summary()
+    assert text.startswith("# Catalog summary")
+    assert "## `roads/Sources/bdtopo` — BD TOPO" in text
+    assert "Roads of France.\n" in text and "Second sentence" not in text
+    assert "1 edition (2026-03)" in text
+    assert "- Notes: Check the dates." in text
+    assert "## `roads/Data/a.csv`" in text
+    assert "single file" in text
+
+
+# --- write_path -------------------------------------------------------
 
 
 def test_write_path_real_theme_name(accented):
-    path = accented.write_path(NFC.lower(), "data", "x.parquet")
-    assert path.parent.parent.name == NFD
-
-
-def test_write_path_existing_file(catalog):
-    with pytest.raises(FileExistsError, match="overwrite=True"):
-        catalog.write_path("roads", "data", "a.csv")
-    path = catalog.write_path("roads", "data", "a.csv", overwrite=True)
-    assert path.read_text() == "a"
-
-
-def test_write_path_existing_folder(catalog):
-    (catalog.path / "roads" / "Data" / "sub").mkdir()
-    with pytest.raises(IsADirectoryError):
-        catalog.write_path("roads", "data", "sub", overwrite=True)
+    ds = accented.create_dataset(NFC.lower(), "data", "zones")
+    path = ds.write_path("x.parquet")
+    assert path.parent.parent.parent.name == NFD
 
 
 @pytest.mark.parametrize("name", ["", ".", "../x.csv", "a/../../x.csv", "/tmp/x.csv"])
 def test_write_path_rejects_outside(catalog, name):
+    ds = catalog.create_dataset("roads", "data", "network")
     with pytest.raises(ValueError, match="outside"):
-        catalog.write_path("roads", "data", name)
-
-
-def test_write_path_requires_theme(catalog):
-    with pytest.raises(ValueError, match="does not exist"):
-        catalog.write_path("missing", "data", "x.csv")
-    assert "missing" not in catalog
+        ds.write_path(name)

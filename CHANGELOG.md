@@ -4,6 +4,41 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 0.10.0 (2026-12-23)
+
+Cleaning of the API before 1.0.0, without deprecation period.
+
+- **breaking**: `Dataset.files()` filters partitions with `where={"year": 2026}`
+  instead of keyword arguments, so that a partition key may be named
+  `edition` (or `pattern`); `edition=` is only the edition folder.
+- **breaking**: `Catalog.get_theme_path()` is renamed `theme_path()`, and
+  `Dataset.latest()` `latest_edition()` (not to be confused with
+  `latest_snapshot()`).
+- **breaking**: `Catalog.add_file()` and `Catalog.list_files()` are removed:
+  they worked on loose files of a category folder, reported by `check()`.
+  Use `Dataset.add_file(src, edition=None)` and `Dataset.files()`.
+- **breaking**: `Catalog.write_path()` and `Catalog.get_file()` are removed:
+  the catalog handles themes and datasets, the datasets handle files. Use
+  `Dataset.write_path(filename)` (where to write a file of the dataset,
+  sub-folders created) and `Dataset.files()`.
+- **breaking**: `Catalog.datasets(theme=None, category=None)` replaces
+  `datasets(theme, category)` and `all_datasets(theme)`.
+- **breaking**: `NotFoundError` (a `LookupError`) for a theme, category folder,
+  dataset or edition missing from the catalog, instead of `ValueError`,
+  `FileNotFoundError` or `LookupError`. An invalid dataset name raises
+  `ValueError` in `Catalog.dataset()` too.
+- **breaking**: the options are keyword-only: `create`, `overwrite`, `apply`,
+  `checksum`, `allow_schema_change`, `description`, and `edition` and `where`
+  of `Dataset.files()`.
+- `Catalog.find()` ignores the files and folders starting with `.` or `_`
+  (manifests), as the rest of the catalog.
+- `Catalog.dataset("theme/category/name")` accepts a reference, and
+  `Dataset.ref` gives it; `"theme/category/name" in catalog` tests that a
+  dataset exists.
+- `Dataset.check()` checks one dataset.
+- `Catalog.summary()`: a compact Markdown index of the datasets (title, layout,
+  size, columns, notes), to read in one go, for example by an AI agent.
+
 ## 0.9.0 (2026-12-23)
 
 - Documentation of the columns: read from the field metadata of the Parquet

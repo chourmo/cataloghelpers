@@ -8,6 +8,11 @@ CATALOG_FILES = frozenset(
 """Files of the catalog itself, allowed beside the data of a dataset."""
 
 
+class NotFoundError(LookupError):
+    """Something asked for is not in the catalog: a theme, a category folder,
+    a dataset or an edition."""
+
+
 def is_visible(name: str) -> bool:
     """False for names ignored in datasets: starting with ``.`` or ``_``.
 

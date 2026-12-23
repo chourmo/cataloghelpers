@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import unicodedata
@@ -17,9 +18,17 @@ from .metadata import (
     retention_keep,
     validate_metadata,
 )
-from .names import CATALOG_FILES, Category, is_visible
+from .names import (
+    CATALOG_FILES,
+    Category,
+    NotFoundError,
+    _name_key,
+    _relative_parts,
+    is_visible,
+)
 
 if TYPE_CHECKING:
+    from .check import Issue
     from .manifest import Snapshot
 
 EDITION_PATTERN = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
@@ -81,6 +90,12 @@ class Dataset:
         """True for a dataset of a single file."""
         return self.path.is_file()
 
+    @property
+    def ref(self) -> str:
+        """Reference of the dataset, ``theme/category/name``, as accepted by
+        ``Catalog.dataset()`` and the ``derived_from`` key of ``metadata.yaml``."""
+        return f"{self.theme}/{self.category.value}/{self.name}"
+
     def __repr__(self) -> str:
         return (
             f"Dataset(theme={self.theme!r}, category={self.category.value!r}, "
@@ -99,27 +114,27 @@ class Dataset:
         """Returns the sorted names of the edition folders (ISO dates)."""
         return sorted(p.name for p in self._subfolders() if is_edition_name(p.name))
 
-    def latest(self) -> str:
+    def latest_edition(self) -> str:
         """Returns the most recent edition.
 
         Raises:
-            LookupError: If the dataset has no edition.
+            NotFoundError: If the dataset has no edition.
         """
         editions = self.editions()
         if not editions:
-            raise LookupError(f"{self!r} has no edition.")
+            raise NotFoundError(f"{self!r} has no edition.")
         return editions[-1]
 
     def edition_path(self, edition: str | None = None) -> Path:
         """Returns the folder of an edition, the latest one by default.
 
         Raises:
-            LookupError: If ``edition`` is None and the dataset has no edition.
-            FileNotFoundError: If the edition doesn't exist.
+            NotFoundError: If the edition doesn't exist, or ``edition`` is
+                None and the dataset has no edition.
         """
-        edition = self.latest() if edition is None else edition
+        edition = self.latest_edition() if edition is None else edition
         if edition not in self.editions():
-            raise FileNotFoundError(f"Edition '{edition}' does not exist in {self!r}.")
+            raise NotFoundError(f"Edition '{edition}' does not exist in {self!r}.")
         return self.path / edition
 
     def new_edition(self, edition: str) -> Path:
@@ -210,29 +225,37 @@ class Dataset:
     # --- files ----------------------------------------------------------
 
     def files(
-        self, pattern: str = "*", edition: str | None = None, **filters
+        self,
+        pattern: str = "*",
+        *,
+        edition: str | None = None,
+        where: dict | None = None,
     ) -> list[Path]:
         """Returns the sorted files of the dataset matching ``pattern``.
 
         Args:
             pattern (str): A glob pattern on the file names.
-            edition (str): Only the files of this edition (see ``editions()``).
-            **filters: Partition values, ``year=2026``: only the files whose
-                partition folders have these values (compared as strings).
+            edition (str): Only the files of this edition folder (see
+                ``editions()``).
+            where (dict): Partition values, ``{"year": 2026}``: only the files
+                whose partition folders have these values (compared as
+                strings). A partition key may be named ``edition``.
 
         Raises:
-            ValueError: If a filter key is not a partition key.
+            ValueError: If a key of ``where`` is not a partition key.
+            NotFoundError: If the edition doesn't exist.
         """
+        where = where or {}
         if self.is_file:
-            if edition is not None or filters:
+            if edition is not None or where:
                 raise ValueError(f"{self!r} is a single file.")
             return [self.path] if PurePath(self.path.name).match(pattern) else []
 
-        unknown = set(filters) - set(self.partition_keys())
+        unknown = set(where) - set(self.partition_keys())
         if unknown:
             raise ValueError(f"Unknown partition keys: {sorted(unknown)}.")
         base = self.path if edition is None else self.edition_path(edition)
-        wanted = {k: str(v) for k, v in filters.items()}
+        wanted = {k: str(v) for k, v in where.items()}
 
         result = []
         for p in base.rglob(pattern):
@@ -247,6 +270,67 @@ class Dataset:
                     continue
             result.append(p)
         return sorted(result)
+
+    def write_path(self, filename: str | PurePath, *, overwrite: bool = False) -> Path:
+        """Returns the path where to write a file of the dataset.
+
+        The file itself is not created: the caller writes it, with any library.
+        ``filename`` is relative to the dataset folder and may contain
+        sub-folders (``"year=2026/part-0.parquet"``, ``"2026-03/file.zip"``),
+        which are created.
+
+        Raises:
+            ValueError: If the dataset is a single file, or ``filename`` points
+                outside the dataset.
+            FileExistsError: If the file exists and ``overwrite`` is False.
+            IsADirectoryError: If the path is an existing folder.
+        """
+        if self.is_file:
+            raise ValueError(f"{self!r} is a single file.")
+        dest = self.path.joinpath(*_relative_parts(filename))
+        if dest.is_dir():
+            raise IsADirectoryError(f"'{filename}' is a folder.")
+        if dest.exists() and not overwrite:
+            raise FileExistsError(
+                f"'{filename}' already exists in {self!r} (use overwrite=True)."
+            )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        return dest
+
+    def add_file(
+        self,
+        src: str | os.PathLike,
+        *,
+        edition: str | None = None,
+        overwrite: bool = False,
+    ) -> Path:
+        """Copies a file into the dataset, or into one of its editions.
+
+        Args:
+            src (str or path-like): The file to copy; its name is kept.
+            edition (str): The edition folder (an ISO date), created if missing.
+            overwrite (bool): Replaces an existing file of the same name.
+
+        Returns:
+            The path of the copy.
+
+        Raises:
+            FileNotFoundError: If ``src`` is not a file.
+            ValueError: If the dataset is a single file, or ``edition`` is not
+                an ISO date.
+            FileExistsError: If the file exists and ``overwrite`` is False.
+        """
+        src = Path(src)
+        if not src.is_file():
+            raise FileNotFoundError(f"Source file '{src}' does not exist.")
+        if edition is not None and not is_edition_name(edition):
+            raise ValueError(
+                f"Edition '{edition}' must be an ISO date: 2026, 2026-09 or 2026-03-15."
+            )
+        name = src.name if edition is None else PurePath(edition, src.name)
+        dest = self.write_path(name, overwrite=overwrite)
+        shutil.copy2(src, dest)
+        return dest
 
     # --- metadata -------------------------------------------------------
 
@@ -270,7 +354,7 @@ class Dataset:
             raise MetadataError(path, problems)
         return data
 
-    def write_metadata_template(self, overwrite: bool = False) -> Path:
+    def write_metadata_template(self, *, overwrite: bool = False) -> Path:
         """Writes a ``metadata.yaml`` to fill in, and returns its path.
 
         Raises:
@@ -299,7 +383,7 @@ class Dataset:
         editions = self.editions()
         return [self.path / e for e in editions[: max(len(editions) - keep, 0)]]
 
-    def purge(self, apply: bool = False) -> list[Path]:
+    def purge(self, *, apply: bool = False) -> list[Path]:
         """Deletes the editions beyond the retention, with ``apply=True``.
 
         Without ``apply``, only returns the edition folders that would be
@@ -410,6 +494,17 @@ class Dataset:
         path.write_text(content, encoding="utf-8")
         return path
 
+    def check(self) -> list["Issue"]:
+        """Checks the dataset, as ``Catalog.check()`` does for the catalog.
+
+        Returns the problems found, sorted by path; see ``check.RULES``.
+        """
+        from .check import check_datasets
+
+        root = self.path.parents[2]
+        issues = check_datasets(root, self.theme, self.category, [self])
+        return sorted(issues, key=lambda i: (_name_key(i.path), i.rule))
+
     # --- snapshots ------------------------------------------------------
 
     def schema(self) -> list[list[str]] | None:
@@ -475,6 +570,7 @@ class Dataset:
     def write_snapshot(
         self,
         tags=(),
+        *,
         checksum: bool = False,
         allow_schema_change: bool = False,
     ) -> "Snapshot":

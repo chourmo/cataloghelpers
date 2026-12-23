@@ -3,7 +3,7 @@ from .check import RULES, Issue
 from .dataset import Dataset, is_edition_name
 from .manifest import SchemaChangeError, Snapshot
 from .metadata import MetadataError
-from .names import Category
+from .names import Category, NotFoundError
 
 __all__ = [
     "RULES",
@@ -13,6 +13,7 @@ __all__ = [
     "Dataset",
     "Issue",
     "MetadataError",
+    "NotFoundError",
     "SchemaChangeError",
     "Snapshot",
     "config_path",

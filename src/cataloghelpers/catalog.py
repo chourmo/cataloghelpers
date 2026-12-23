@@ -1,5 +1,4 @@
 import os
-import shutil
 import tomllib
 import unicodedata
 from datetime import datetime
@@ -8,13 +7,13 @@ from pathlib import Path, PurePath
 from .check import Issue, check_datasets
 from .dataset import Dataset
 from .manifest import MANIFEST_NAME, manifest_files
-from .metadata import MetadataError
+from .metadata import MetadataError, parse_reference
 from .names import (
     Category,
+    NotFoundError,
     _find_dir,
     _find_entry,
     _name_key,
-    _relative_parts,
     is_visible,
 )
 from .space import _key, savings_row, users
@@ -45,7 +44,7 @@ class Catalog:
     paths keep the real folder names.
     """
 
-    def __init__(self, path: str | os.PathLike, create: bool = False):
+    def __init__(self, path: str | os.PathLike, *, create: bool = False):
         """
         Opens the catalog stored in a directory.
 
@@ -72,7 +71,7 @@ class Catalog:
             self.path.mkdir(parents=True)
 
     @classmethod
-    def default(cls, create: bool = False) -> "Catalog":
+    def default(cls, *, create: bool = False) -> "Catalog":
         """Opens the catalog whose root is set in the user's configuration.
 
         The root is read, in order, from:
@@ -112,8 +111,16 @@ class Catalog:
     def __repr__(self) -> str:
         return f"Catalog({str(self.path)!r}, themes={self.themes()})"
 
-    def __contains__(self, theme: str) -> bool:
-        return self._is_theme_name(theme) and self._theme_dir(theme) is not None
+    def __contains__(self, item: str) -> bool:
+        """``"roads" in catalog`` for a theme, ``"roads/Data/network" in
+        catalog`` for a dataset (see ``Dataset.ref``)."""
+        if isinstance(item, str) and "/" in item:
+            try:
+                self.dataset(item)
+            except (NotFoundError, ValueError):
+                return False
+            return True
+        return self._is_theme_name(item) and self._theme_dir(item) is not None
 
     @staticmethod
     def _is_theme_name(theme: str) -> bool:
@@ -165,159 +172,107 @@ class Catalog:
                 (theme_path / cat.value).mkdir()
         return theme_path
 
-    def get_theme_path(
-        self, theme: str, category: str | Category | None = None
-    ) -> Path:
-        """Returns the path to a theme, or to one of its categories."""
+    def theme_path(self, theme: str, category: str | Category | None = None) -> Path:
+        """Returns the path to a theme, or to one of its categories.
+
+        Raises:
+            NotFoundError: If the theme or the category folder doesn't exist.
+            ValueError: If the category is not Sources or Data.
+        """
         theme_path = self._theme_dir(theme) if self._is_theme_name(theme) else None
         if theme_path is None:
-            raise ValueError(f"Theme '{theme}' does not exist in the catalog.")
+            raise NotFoundError(f"Theme '{theme}' does not exist in the catalog.")
         if category is None:
             return theme_path
 
         cat = Category.parse(category)
         cat_path = _find_dir(theme_path, cat.value)
         if cat_path is None:
-            raise FileNotFoundError(
+            raise NotFoundError(
                 f"Category '{cat.value}' does not exist in theme '{theme_path.name}'."
             )
         return cat_path
 
-    def list_files(
-        self, theme: str, category: str | Category, pattern: str = "*"
-    ) -> list[Path]:
-        """Returns the sorted files of a theme/category matching ``pattern``."""
-        base = self.get_theme_path(theme, category)
-        return sorted(p for p in base.glob(pattern) if p.is_file())
-
-    def get_file(self, theme: str, category: str | Category, filename: str) -> Path:
-        """Returns the path to a file in the catalog.
-
-        Raises:
-            ValueError: If ``filename`` points outside its theme/category.
-            FileNotFoundError: If the file doesn't exist.
-        """
-        cat_path = self.get_theme_path(theme, category)
-        base = cat_path.resolve()
-        file_path = (base / filename).resolve()
-        if not file_path.is_relative_to(base):
-            raise ValueError(f"'{filename}' points outside the catalog.")
-        if not file_path.is_file():
-            raise FileNotFoundError(
-                f"File '{filename}' does not exist in "
-                f"'{cat_path.parent.name}/{cat_path.name}'."
-            )
-        return file_path
-
-    def write_path(
-        self,
-        theme: str,
-        category: str | Category,
-        filename: str | PurePath,
-        overwrite: bool = False,
-    ) -> Path:
-        """Returns the path where to write a new file in the catalog.
-
-        The file itself is not created: the caller writes it, with any library.
-        ``filename`` may contain sub-folders (``"2026/roads.parquet"``); the
-        missing folders, the category folder included, are created.
-
-        Args:
-            theme (str): An existing theme (see ``create_theme``).
-            category (str or Category): ``"sources"`` or ``"data"``.
-            filename (str or path): Relative path inside the theme/category.
-            overwrite (bool): Allows the path of an existing file.
-
-        Raises:
-            ValueError: If the theme doesn't exist, or if ``filename`` points
-                outside its theme/category.
-            FileExistsError: If the file exists and ``overwrite`` is False.
-            IsADirectoryError: If the path is an existing folder.
-        """
-        parts = _relative_parts(filename)
-        cat = Category.parse(category)
-        theme_path = self.get_theme_path(theme)
-        cat_path = _find_dir(theme_path, cat.value) or theme_path / cat.value
-
-        dest = cat_path.joinpath(*parts)
-        if dest.is_dir():
-            raise IsADirectoryError(f"'{filename}' is a folder.")
-        if dest.exists() and not overwrite:
-            raise FileExistsError(
-                f"'{filename}' already exists in "
-                f"'{theme_path.name}/{cat_path.name}' (use overwrite=True)."
-            )
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        return dest
-
-    def add_file(
-        self,
-        theme: str,
-        category: str | Category,
-        src: str | os.PathLike,
-        overwrite: bool = False,
-    ) -> Path:
-        """Copies ``src`` into a theme/category and returns the new path.
-
-        The category folder is created if missing.
-        """
-        src = Path(src)
-        if not src.is_file():
-            raise FileNotFoundError(f"Source file '{src}' does not exist.")
-        dest = self.write_path(theme, category, src.name, overwrite=overwrite)
-        shutil.copy2(src, dest)
-        return dest
-
     def find(self, pattern: str) -> list[Path]:
-        """Recursively finds files matching ``pattern`` across all themes."""
+        """Recursively finds files matching ``pattern`` across all themes.
+
+        Files and folders starting with ``.`` or ``_`` (manifests,
+        ``_hors_catalogue``…) are ignored, as everywhere in the catalog.
+        """
         return sorted(
             p
             for theme_path in self._theme_dirs()
             for p in theme_path.rglob(pattern)
             if p.is_file()
+            and all(is_visible(part) for part in p.relative_to(theme_path).parts)
         )
 
     # --- datasets ---------------------------------------------------------
 
     def _category_dir(self, theme: str, category: str | Category) -> Path | None:
         """Returns the category folder of an existing theme, None if missing."""
-        theme_path = self.get_theme_path(theme)
+        theme_path = self.theme_path(theme)
         return _find_dir(theme_path, Category.parse(category).value)
 
-    def datasets(self, theme: str, category: str | Category) -> list[Dataset]:
-        """Returns the datasets of a theme/category, sorted without case.
+    def datasets(
+        self, theme: str | None = None, category: str | Category | None = None
+    ) -> list[Dataset]:
+        """Returns the datasets of the catalog, of a theme, or of a category.
 
-        A dataset is a folder of the category (see ``Dataset``), or a single
-        file directly in the category folder. Names starting with ``.`` or
-        ``_`` are ignored. A missing category folder has no dataset.
-        """
-        cat = Category.parse(category)
-        cat_path = self._category_dir(theme, cat)
-        if cat_path is None:
-            return []
-        theme_name = unicodedata.normalize("NFC", cat_path.parent.name)
-        return [
-            Dataset(theme_name, cat, p)
-            for p in sorted(cat_path.iterdir(), key=lambda p: _name_key(p.name))
-            if is_visible(p.name)
-        ]
-
-    def dataset(self, theme: str, category: str | Category, name: str) -> Dataset:
-        """Returns a dataset by name (compared in NFC and without case).
+        Sorted by theme, Sources then Data, and name without case. A dataset is
+        a folder of a category (see ``Dataset``), or a single file directly in
+        the category folder. Names starting with ``.`` or ``_`` are ignored. A
+        missing category folder has no dataset.
 
         Raises:
-            ValueError: If the theme or the dataset doesn't exist, or the name
-                is ambiguous.
+            NotFoundError: If ``theme`` doesn't exist.
         """
+        themes = self.themes() if theme is None else [theme]
+        categories = list(Category) if category is None else [Category.parse(category)]
+        result = []
+        for t in themes:
+            for cat in categories:
+                cat_path = self._category_dir(t, cat)
+                if cat_path is None:
+                    continue
+                theme_name = unicodedata.normalize("NFC", cat_path.parent.name)
+                result.extend(
+                    Dataset(theme_name, cat, p)
+                    for p in sorted(cat_path.iterdir(), key=lambda p: _name_key(p.name))
+                    if is_visible(p.name)
+                )
+        return result
+
+    def dataset(
+        self,
+        theme: str,
+        category: str | Category | None = None,
+        name: str | None = None,
+    ) -> Dataset:
+        """Returns a dataset by name (compared in NFC and without case).
+
+        ``catalog.dataset("Voirie", "Data", "routes")``, or with a reference,
+        ``catalog.dataset("Voirie/Data/routes")`` (see ``Dataset.ref``).
+
+        Raises:
+            NotFoundError: If the theme or the dataset doesn't exist.
+            ValueError: If the name is invalid (empty, with a path separator, or
+                starting with ``.`` or ``_``) or ambiguous, or the reference is
+                not ``theme/category/name``.
+        """
+        if category is None and name is None:
+            theme, category, name = parse_reference(theme)
+        elif category is None or name is None:
+            raise ValueError("Give a reference, or the theme, category and name.")
+        if not self._is_theme_name(name):
+            raise ValueError(f"Invalid dataset name '{name}'.")
         cat = Category.parse(category)
         cat_path = self._category_dir(theme, cat)
         path = (
-            _find_entry(cat_path, name, hidden="._")
-            if cat_path is not None and self._is_theme_name(name)
-            else None
+            _find_entry(cat_path, name, hidden="._") if cat_path is not None else None
         )
         if path is None:
-            raise ValueError(
+            raise NotFoundError(
                 f"Dataset '{name}' does not exist in '{theme}/{cat.value}'."
             )
         theme_name = unicodedata.normalize("NFC", cat_path.parent.name)
@@ -332,14 +287,15 @@ class Catalog:
         normalization, is reused. The theme must exist.
 
         Raises:
-            ValueError: If the theme doesn't exist, the name is invalid (empty,
-                with a path separator, or starting with ``.`` or ``_``), or a
-                file of the same name exists.
+            NotFoundError: If the theme doesn't exist.
+            ValueError: If the name is invalid (empty, with a path separator,
+                or starting with ``.`` or ``_``), or a file of the same name
+                exists.
         """
         if not self._is_theme_name(name) or not is_visible(name):
             raise ValueError(f"Invalid dataset name '{name}'.")
         cat = Category.parse(category)
-        theme_path = self.get_theme_path(theme)
+        theme_path = self.theme_path(theme)
         cat_path = _find_dir(theme_path, cat.value) or theme_path / cat.value
         cat_path.mkdir(exist_ok=True)
         path = _find_entry(cat_path, name, hidden="._")
@@ -349,16 +305,6 @@ class Catalog:
         elif not path.is_dir():
             raise ValueError(f"'{name}' is a file in '{theme}/{cat.value}'.")
         return Dataset(unicodedata.normalize("NFC", theme_path.name), cat, path)
-
-    def all_datasets(self, theme: str | None = None) -> list[Dataset]:
-        """Returns the datasets of all themes (or of one), Sources then Data."""
-        themes = self.themes() if theme is None else [theme]
-        return [
-            dataset
-            for t in themes
-            for category in Category
-            for dataset in self.datasets(t, category)
-        ]
 
     def inventory(self, theme: str | None = None) -> list[dict]:
         """Returns one row per dataset, and per edition for datasets with
@@ -370,7 +316,7 @@ class Catalog:
         snapshot (number of the last snapshot, read from the manifest names).
         """
         rows = []
-        for dataset in self.all_datasets(theme):
+        for dataset in self.datasets(theme):
             base = {
                 "theme": dataset.theme,
                 "category": dataset.category.value,
@@ -408,7 +354,7 @@ class Catalog:
             )
         return rows
 
-    def purge(self, theme: str | None = None, apply: bool = False) -> list[Path]:
+    def purge(self, theme: str | None = None, *, apply: bool = False) -> list[Path]:
         """Deletes the Sources editions beyond their retention, with ``apply=True``.
 
         Purges the Sources datasets whose ``metadata.yaml`` has a ``retention``
@@ -418,7 +364,7 @@ class Catalog:
         that would be deleted.
         """
         folders = []
-        for dataset in self.all_datasets(theme):
+        for dataset in self.datasets(theme):
             if dataset.category is not Category.SOURCES or dataset.is_file:
                 continue
             try:
@@ -445,11 +391,11 @@ class Catalog:
         possible (old_editions + not_parquet + not_zstd: the bytes concerned,
         not the bytes saved, except for purgeable).
         """
-        everything = self.all_datasets()
+        everything = self.datasets()
         used = users(everything)
         rows = [
             savings_row(d, used.get(_key(d.theme, d.category, d.name), []))
-            for d in self.all_datasets(theme)
+            for d in self.datasets(theme)
         ]
         rows = [r for r in rows if r["possible"]]
         return sorted(rows, key=lambda r: -r["possible"])
@@ -458,7 +404,7 @@ class Catalog:
         """Folder datasets with a ``metadata.yaml``."""
         return [
             d
-            for d in self.all_datasets(theme)
+            for d in self.datasets(theme)
             if not d.is_file and d.metadata_path.is_file()
         ]
 
@@ -473,6 +419,7 @@ class Catalog:
     def write_stac(
         self,
         theme: str | None = None,
+        *,
         description: str = "Data catalog.",
     ) -> list[Path]:
         """Writes the STAC files of the datasets with a ``metadata.yaml``.
@@ -493,7 +440,7 @@ class Catalog:
             by_theme.setdefault(d.theme, []).append(d)
 
         for name, datasets in by_theme.items():
-            folder = self.get_theme_path(name)
+            folder = self.theme_path(name)
             written.append(
                 write_json(folder / "catalog.json", theme_catalog(name, datasets))
             )
@@ -507,6 +454,21 @@ class Catalog:
             write_json(self.path / "catalog.json", root_catalog(themes, description))
         )
         return written
+
+    def summary(self, theme: str | None = None) -> str:
+        """A compact Markdown index of the datasets (of all themes, or one).
+
+        One section per dataset: reference, title, first sentence of the
+        description, layout (editions, partitions), number of files and size,
+        columns of the first Parquet file (read from its footer only) and
+        notes. Made to be read in one go, by a person or an AI agent, instead
+        of browsing the folders; write it where it is useful
+        (``path.write_text(catalog.summary())``). It contains no data, but
+        the names and columns of the datasets.
+        """
+        from .summary import summary
+
+        return summary(self.datasets(theme))
 
     def check(self, theme: str | None = None) -> list[Issue]:
         """Checks the layout of the catalog (or of one theme).
