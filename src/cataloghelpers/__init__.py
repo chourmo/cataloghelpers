@@ -1,3 +1,3 @@
-from .catalog import Catalog, Category
+from .catalog import ROOT_VARIABLE, Catalog, Category, config_path
 
-__all__ = ["Catalog", "Category"]
+__all__ = ["ROOT_VARIABLE", "Catalog", "Category", "config_path"]

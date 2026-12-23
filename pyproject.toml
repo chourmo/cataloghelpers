@@ -1,6 +1,6 @@
 [project]
 name = "cataloghelpers"
-version = "0.1.0"
+version = "0.2.0"
 description = "Helpers for a simple directory-based data catalog"
 license = "MIT"
 readme = "README.md"
@@ -19,7 +19,7 @@ preview = ["pixi-build"]
 
 [tool.pixi.package]
 name = "cataloghelpers"
-version = "0.1.0"
+version = "0.2.0"
 
 [tool.pixi.package.build]
 backend = { name = "pixi-build-python", version = "0.*" }
@@ -33,12 +33,35 @@ python = ">=3.11"
 [tool.pixi.dependencies]
 python = ">=3.11,<3.15"
 pytest = ">=9.2.0,<10"
+ruff = ">=0.17.8,<0.18"
 
 [tool.pixi.pypi-dependencies]
 cataloghelpers = { path = ".", editable = true }
 
+# the oldest supported version, tested by the CI: Python 3.11 (no other
+# run-dependency)
+[tool.pixi.feature.oldest.dependencies]
+python = "3.11.*"
+pytest = ">=9.2.0,<10"
+
+[tool.pixi.feature.oldest.pypi-dependencies]
+cataloghelpers = { path = ".", editable = true }
+
+[tool.pixi.environments]
+oldest = { features = ["oldest"], no-default-feature = true }
+
 [tool.pixi.tasks]
 test = "pytest"
+lint = "ruff check src tests"
+format = "ruff format src tests"
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import sorting, bugbear, pyupgrade
+select = ["E", "W", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
