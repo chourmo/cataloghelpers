@@ -70,6 +70,14 @@ cat.write_readmes()
 cat.write_stac()  # collection.json per dataset, catalog.json per theme and root
 ```
 
+## Provenance
+
+Data files describe how they were made with the provenance block of
+[provenancehelpers](https://github.com/chourmo/provenancehelpers), in the
+`provenance` key of their Parquet metadata. cataloghelpers reads it
+(`dataset.provenance()`) and adds it to the README and to the STAC collection
+(processing extension, `derived_from` links to the source datasets).
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the
