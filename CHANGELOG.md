@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.6.0 (2026-12-23)
 
 - Snapshots, append-only manifests as in Iceberg, in
   `<dataset>/_manifest/<number>-<id>.json` (ignored by `files()` and pyarrow):
