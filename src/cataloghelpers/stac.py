@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 from .dataset import Dataset
 from .metadata import parse_reference, to_datetime
 from .names import CATALOG_FILES
+from .partitioning import partitioning
 
 STAC_VERSION = "1.1.0"
 FILE_EXTENSION = "https://stac-extensions.github.io/file/v2.1.0/schema.json"
@@ -277,6 +278,12 @@ def collection(dataset: Dataset) -> dict:
     if keys:
         result["cataloghelpers:partition_keys"] = keys
         result["cataloghelpers:partitions"] = len(dataset.partitions())
+        declared = partitioning(meta)
+        if declared:
+            result["cataloghelpers:partitioning"] = {
+                k: {"column": column, "transform": name}
+                for k, (column, name) in declared.items()
+            }
     data_files = [
         f
         for f in files

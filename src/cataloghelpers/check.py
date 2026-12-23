@@ -17,6 +17,7 @@ from .metadata import (
     validate_metadata,
 )
 from .names import CATALOG_FILES, Category, is_visible
+from .partitioning import file_problems, partitioning
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
 """File formats allowed in Data: (Geo)Parquet, and COG for rasters (the COG
@@ -69,6 +70,8 @@ RULES = {
     "metadata": "invalid metadata.yaml, or a reference to a missing dataset or file",
     "retention": "retention in a Data dataset, or without a download configuration",
     "purgeable": "Sources edition beyond the retention, to delete with purge()",
+    "partitioning": "declared partitioning absent from the folders or not matching "
+    "the values of the files",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -122,7 +125,7 @@ def check_datasets(
             files = _visible_files(p)
             if not files:
                 add(p, "empty", "The dataset has no files.")
-            _check_metadata(root, dataset, add)
+            data = _check_metadata(root, dataset, add)
             _check_snapshots(dataset, add)
             if category is Category.SOURCES:
                 for folder in dataset._subfolders():
@@ -135,6 +138,7 @@ def check_datasets(
                         )
             else:
                 _check_partitions(dataset, add)
+                _check_partitioning(dataset, data, files, add)
 
         for f in files:
             if f.name in METADATA_NAMES:
@@ -241,18 +245,52 @@ def _check_schemas(files: list[Path], add) -> None:
             )
 
 
-def _check_metadata(root: Path, dataset: Dataset, add) -> None:
-    """``metadata.yaml`` exists, is valid, and its references exist."""
+def _check_partitioning(
+    dataset: Dataset, data: dict | None, files: list[Path], add
+) -> None:
+    """The declared partition keys are partition folders, and the min/max of
+    their columns in each Parquet file give the values of its folders."""
+    from .dataset import _partition_values
+
+    spec = partitioning(data)
+    if not spec or not files:
+        return
+    keys = dataset.partition_keys()
+    missing = [k for k in spec if k not in keys]
+    for key in missing:
+        add(
+            dataset.metadata_path,
+            "partitioning",
+            f"Declared partition '{key}' is not a partition folder.",
+        )
+    spec = {k: v for k, v in spec.items() if k not in missing}
+    if not spec:
+        return
+    for f in files:
+        if f.suffix.lower() != ".parquet":
+            continue
+        values = _partition_values(f.relative_to(dataset.path))
+        try:
+            problems = file_problems(f, values, spec)
+        except Exception:  # noqa: BLE001 - unreadable files are reported elsewhere
+            continue
+        for problem in problems:
+            add(f, "partitioning", problem)
+
+
+def _check_metadata(root: Path, dataset: Dataset, add) -> dict | None:
+    """``metadata.yaml`` exists, is valid, and its references exist; returns
+    the metadata when it is valid."""
     path = dataset.metadata_path
     if not path.is_file():
         add(dataset.path, "metadata-missing", "Add a metadata.yaml.")
-        return
+        return None
     try:
         data = load_metadata(path)
     except MetadataError as e:
         for problem in e.problems:
             add(path, "metadata", problem.capitalize() + ".")
-        return
+        return None
     problems = validate_metadata(data)
     for problem in problems:
         add(path, "metadata", problem[0].upper() + problem[1:] + ".")
@@ -276,6 +314,10 @@ def _check_metadata(root: Path, dataset: Dataset, add) -> None:
                     "with purge().",
                 )
 
+    if "partitioning" in data and not problems:
+        if dataset.category is not Category.DATA:
+            add(path, "partitioning", "Partitioning applies to Data datasets only.")
+
     for name in data.get("documentation") or []:
         if isinstance(name, str) and not (dataset.path / name).is_file():
             add(path, "metadata", f"Documentation '{name}' does not exist.")
@@ -286,6 +328,7 @@ def _check_metadata(root: Path, dataset: Dataset, add) -> None:
             continue  # already reported by validate_metadata
         if not _dataset_exists(root, theme, category, name):
             add(path, "metadata", f"Dataset '{ref}' of derived_from does not exist.")
+    return None if problems else data
 
 
 def _dataset_exists(root: Path, theme: str, category: Category, name: str) -> bool:

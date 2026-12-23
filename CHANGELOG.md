@@ -4,6 +4,17 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 0.8.0 (2026-12-23)
+
+- Declared partitioning of a Data dataset: `partitioning` in `metadata.yaml`
+  maps a partition key to a column and a transform (`identity`, `year`,
+  `month`, `day`), as Iceberg's partition specs; validated, shown in the README
+  and in the STAC collection (`cataloghelpers:partitioning`).
+- `check()` rule `partitioning`: a declared key that is not a partition folder,
+  a declaration in Sources, or a Parquet file whose min/max statistics of the
+  column do not give the values of its folders.
+- The metadata template shows the `partitioning` key.
+
 ## 0.7.0 (2026-12-23)
 
 - Retention of the editions of Sources: `retention: {keep: N}` in

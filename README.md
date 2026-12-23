@@ -72,6 +72,24 @@ cat.write_readmes()
 cat.write_stac()  # collection.json per dataset, catalog.json per theme and root
 ```
 
+## Partitioning
+
+A Data dataset whose partitions are computed from a column declares it in its
+`metadata.yaml`, as Iceberg's partition specs (transforms `identity`, `year`,
+`month`, `day`):
+
+```yaml
+partitioning:
+  year: {column: journey_start_datetime, transform: year}   # year=2026
+```
+
+The folders stay the only truth: the declaration documents them, appears in
+the README and the STAC collection, and `check()` compares it to the files by
+reading only the min/max statistics of their Parquet footers (`partitioning`
+rule). `month` and `day` give `2026-03` and `2026-03-15`; a timestamp with a
+time zone is taken in UTC. Keys not computed from a column (`edition`, `zone`)
+are not declared; a column of an `identity` key may be absent from the files.
+
 ## Provenance
 
 Data files describe how they were made with the provenance block of

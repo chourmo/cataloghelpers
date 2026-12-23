@@ -10,6 +10,7 @@ from pathlib import Path, PurePath
 import yaml
 
 from .names import Category
+from .partitioning import validate_partitioning
 
 METADATA_FILE = "metadata.yaml"
 METADATA_VERSION = 1
@@ -25,6 +26,7 @@ OPTIONAL_KEYS = (
     "notes",
     "download",
     "retention",
+    "partitioning",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
 """The provider roles of STAC."""
@@ -51,6 +53,8 @@ providers:                  # roles: producer, licensor, processor, host
 #   Method, update frequency.
 # download: {}              # reserved for urbandata-fr
 # retention: {keep: 1}      # Sources: editions kept by purge(); needs download
+# partitioning:             # Data: partition keys computed from a column
+#   year: {column: date, transform: year}   # identity, year, month or day
 """
 """Content written by ``Dataset.write_metadata_template()``."""
 
@@ -202,6 +206,9 @@ def validate_metadata(data: dict) -> list[str]:
             problems.append(
                 "'retention' must be {keep: N}, N the editions kept (1 or more)"
             )
+
+    if "partitioning" in data:
+        problems += validate_partitioning(data["partitioning"])
     return problems
 
 
