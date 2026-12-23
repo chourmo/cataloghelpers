@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.7.0 (2026-12-23)
 
 - Retention of the editions of Sources: `retention: {keep: N}` in
   `metadata.yaml` (validated: N is 1 or more).
