@@ -156,7 +156,7 @@ A column removed or retyped since the last snapshot is refused unless
 
 Old editions of a Sources dataset that can be downloaded again need not stay
 in the catalog. Its `metadata.yaml` sets how many editions to keep, beside the
-download configuration of urbandata-fr:
+download configuration of [urbandata-fr](https://chourmo.github.io/urbandata-fr/):
 
 ```yaml
 download: {...}            # required: purge() refuses a dataset without it
