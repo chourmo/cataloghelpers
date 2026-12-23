@@ -8,7 +8,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .dataset import Dataset, is_edition_name, parse_partition
-from .metadata import MetadataError, load_metadata, parse_reference, validate_metadata
+from .metadata import (
+    MetadataError,
+    is_downloadable,
+    load_metadata,
+    parse_reference,
+    retention_keep,
+    validate_metadata,
+)
 from .names import CATALOG_FILES, Category, is_visible
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
@@ -60,6 +67,8 @@ RULES = {
     "geoparquet": "Parquet file with a WKB geometry column but no GeoParquet metadata",
     "metadata-missing": "dataset folder without metadata.yaml",
     "metadata": "invalid metadata.yaml, or a reference to a missing dataset or file",
+    "retention": "retention in a Data dataset, or without a download configuration",
+    "purgeable": "Sources edition beyond the retention, to delete with purge()",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -244,8 +253,28 @@ def _check_metadata(root: Path, dataset: Dataset, add) -> None:
         for problem in e.problems:
             add(path, "metadata", problem.capitalize() + ".")
         return
-    for problem in validate_metadata(data):
+    problems = validate_metadata(data)
+    for problem in problems:
         add(path, "metadata", problem[0].upper() + problem[1:] + ".")
+    keep = retention_keep(data)
+    if keep is not None and not problems:
+        if dataset.category is not Category.SOURCES:
+            add(path, "retention", "Retention applies to the editions of Sources only.")
+        elif not is_downloadable(data):
+            add(
+                path,
+                "retention",
+                "Retention needs a download configuration: purge() refuses "
+                "this dataset.",
+            )
+        else:
+            for folder in dataset.purgeable():
+                add(
+                    folder,
+                    "purgeable",
+                    f"Edition beyond the retention (keep: {keep}): delete it "
+                    "with purge().",
+                )
 
     for name in data.get("documentation") or []:
         if isinstance(name, str) and not (dataset.path / name).is_file():

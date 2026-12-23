@@ -94,6 +94,31 @@ network.latest_snapshot("edition-2026")
 A column removed or retyped since the last snapshot is refused unless
 `allow_schema_change=True`.
 
+## Retention and space
+
+Old editions of a Sources dataset that can be downloaded again need not stay
+in the catalog. Its `metadata.yaml` sets how many editions to keep, beside the
+download configuration of urbandata-fr:
+
+```yaml
+download: {...}            # required: purge() refuses a dataset without it
+retention: {keep: 1}       # the most recent edition is kept
+```
+
+```python
+cat.purge()                # the edition folders that would be deleted
+cat.purge(apply=True)      # deletes them (Sources only)
+dataset.purge(apply=True)  # one dataset
+cat.savings()              # where space could be saved, one row per dataset
+```
+
+`check()` reports the purgeable editions, and a retention without download
+configuration or in a Data dataset. `savings()` gives, per dataset, the size of
+the editions older than those kept (1 without retention), what `purge()`
+deletes, the Data files not in Parquet and the Parquet files not compressed
+with ZSTD, and the datasets derived from it: the bytes concerned, not the bytes
+saved.
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the

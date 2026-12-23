@@ -8,6 +8,7 @@ from pathlib import Path, PurePath
 from .check import Issue, check_datasets
 from .dataset import Dataset
 from .manifest import MANIFEST_NAME, manifest_files
+from .metadata import MetadataError
 from .names import (
     Category,
     _find_dir,
@@ -16,6 +17,7 @@ from .names import (
     _relative_parts,
     is_visible,
 )
+from .space import _key, savings_row, users
 from .stac import root_catalog, theme_catalog, write_json
 
 ROOT_VARIABLE = "CATALOGHELPERS_ROOT"
@@ -405,6 +407,52 @@ class Catalog:
                 | snapshot
             )
         return rows
+
+    def purge(self, theme: str | None = None, apply: bool = False) -> list[Path]:
+        """Deletes the Sources editions beyond their retention, with ``apply=True``.
+
+        Purges the Sources datasets whose ``metadata.yaml`` has a ``retention``
+        and a ``download`` configuration (see ``Dataset.purge``); the others
+        are left as they are (``check()`` reports a retention without download
+        configuration). Without ``apply``, only returns the edition folders
+        that would be deleted.
+        """
+        folders = []
+        for dataset in self.all_datasets(theme):
+            if dataset.category is not Category.SOURCES or dataset.is_file:
+                continue
+            try:
+                folders.extend(dataset.purge(apply=apply))
+            except (ValueError, MetadataError):
+                continue  # no retention, no download configuration, invalid metadata
+        return folders
+
+    def savings(self, theme: str | None = None) -> list[dict]:
+        """Where space could be saved, one row per dataset concerned.
+
+        A list of dicts (a table for marimo or pandas), sorted by ``possible``,
+        the largest first; datasets with nothing to save are left out. Sizes
+        are in bytes, as reported by the file system (OneDrive files kept
+        online only count with their full size).
+
+        Columns: theme, category, dataset; size (all its files); old_editions
+        (Sources: editions older than the ``keep`` most recent ones of the
+        retention, 1 without retention); purgeable (the part of old_editions
+        that ``purge()`` deletes: retention and download configuration);
+        downloadable (a ``download`` configuration); used_by (datasets whose
+        ``derived_from`` lists it); not_parquet (Data: files in other formats,
+        to convert); not_zstd (Data: Parquet files not compressed with ZSTD);
+        possible (old_editions + not_parquet + not_zstd: the bytes concerned,
+        not the bytes saved, except for purgeable).
+        """
+        everything = self.all_datasets()
+        used = users(everything)
+        rows = [
+            savings_row(d, used.get(_key(d.theme, d.category, d.name), []))
+            for d in self.all_datasets(theme)
+        ]
+        rows = [r for r in rows if r["possible"]]
+        return sorted(rows, key=lambda r: -r["possible"])
 
     def _described(self, theme: str | None) -> list[Dataset]:
         """Folder datasets with a ``metadata.yaml``."""
