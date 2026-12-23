@@ -275,6 +275,16 @@ class Dataset:
         path.write_text(TEMPLATE, encoding="utf-8")
         return path
 
+    def provenance(self) -> dict | None:
+        """The most recent valid provenance block of the Parquet files.
+
+        Read from the file footers (see provenancehelpers); None if no file
+        has a valid block.
+        """
+        from .stac import latest_provenance, parquet_info
+
+        return latest_provenance(parquet_info(f) for f in self.files("*.parquet"))
+
     def collection(self) -> dict:
         """The STAC collection of the dataset (see ``stac.collection``)."""
         from .stac import collection

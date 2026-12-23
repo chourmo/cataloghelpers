@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import provenancehelpers as ph
 import pyarrow.parquet as pq
 
 from .dataset import Dataset
@@ -21,6 +22,7 @@ from .names import CATALOG_FILES
 STAC_VERSION = "1.1.0"
 FILE_EXTENSION = "https://stac-extensions.github.io/file/v2.1.0/schema.json"
 TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.2.0/schema.json"
 MAX_ASSETS = 100
 """Above this number of files, the assets of a collection are not listed."""
 
@@ -50,6 +52,8 @@ class ParquetInfo:
     bbox: list[float] | None
     crs: object
     """PROJJSON dict, ``"OGC:CRS84"`` when GeoParquet gives no CRS, or None."""
+    provenance: dict | None = None
+    """The provenance block (see provenancehelpers), as stored."""
 
 
 def parquet_info(path: Path) -> ParquetInfo:
@@ -64,7 +68,39 @@ def parquet_info(path: Path) -> ParquetInfo:
         column = geo.get("columns", {}).get(geo.get("primary_column"), {})
         bbox = column.get("bbox")
         crs = column.get("crs", "OGC:CRS84")
-    return ParquetInfo(columns, metadata.num_rows, bbox, crs)
+    return ParquetInfo(
+        columns, metadata.num_rows, bbox, crs, ph.from_metadata(schema.metadata)
+    )
+
+
+def latest_provenance(infos) -> dict | None:
+    """The most recent valid provenance block of files, None if there is none."""
+    blocks = [
+        i.provenance
+        for i in infos
+        if i.provenance is not None and not ph.validate(i.provenance)
+    ]
+    return max(blocks, key=lambda b: to_datetime(b["created"])) if blocks else None
+
+
+def lineage(provenance: dict) -> str:
+    """A one-line description of a provenance block."""
+    producer = provenance["producer"]
+    text = producer["name"]
+    if producer.get("version"):
+        text += f" {producer['version']}"
+    if producer.get("format_version"):
+        text += f" (format {producer['format_version']})"
+    steps = [s["name"] for s in provenance.get("steps", [])]
+    if steps:
+        text += f"; steps: {', '.join(steps)}"
+    sources = [
+        s["file"] + (f" ({s['edition']})" if s.get("edition") else "")
+        for s in provenance.get("sources", [])
+    ]
+    if sources:
+        text += f"; sources: {', '.join(sources)}"
+    return text
 
 
 def _is_wgs84(crs) -> bool:
@@ -156,8 +192,19 @@ def collection(dataset: Dataset) -> dict:
     ]
     if meta.get("via"):
         links.append({"rel": "via", "href": meta["via"]})
-    for ref in meta.get("derived_from") or []:
-        theme, category, name = parse_reference(ref)
+    provenance = latest_provenance(infos.values())
+    references = list(meta.get("derived_from") or [])
+    for block in (i.provenance for i in infos.values()):
+        if block is None or ph.validate(block):
+            continue
+        for src in block.get("sources", []):
+            if src.get("dataset") and src["dataset"] not in references:
+                references.append(src["dataset"])
+    for ref in references:
+        try:
+            theme, category, name = parse_reference(ref)
+        except ValueError:
+            continue  # a source dataset not written as theme/category/dataset
         links.append(
             {
                 "rel": "derived_from",
@@ -189,7 +236,27 @@ def collection(dataset: Dataset) -> dict:
     }
     for key in ("providers", "keywords"):
         if meta.get(key):
-            result[key] = meta[key]
+            result[key] = (
+                [dict(v) for v in meta[key]] if key == "providers" else meta[key]
+            )
+
+    if provenance is not None:
+        # processing fields of a Collection go in a provider (or the assets)
+        result["stac_extensions"].append(PROCESSING_EXTENSION)
+        software = (
+            {k: v for k, v in provenance["software"].items() if v}
+            if (provenance.get("software"))
+            else {}
+        )
+        processor = {
+            "name": provenance["producer"]["name"],
+            "roles": ["processor"],
+            "processing:datetime": to_datetime(provenance["created"]),
+            "processing:lineage": lineage(provenance),
+        }
+        if software:
+            processor["processing:software"] = software
+        result.setdefault("providers", []).append(processor)
 
     if infos:
         first = infos[min(infos)]
@@ -232,6 +299,9 @@ def collection(dataset: Dataset) -> dict:
             asset["file:size"] = f.stat().st_size
             if f in infos:
                 asset["table:row_count"] = infos[f].row_count
+                block = infos[f].provenance
+                if block is not None and not ph.validate(block):
+                    asset["processing:datetime"] = to_datetime(block["created"])
             assets[relative.as_posix()] = asset
         result["assets"] = assets
     return result

@@ -38,13 +38,16 @@ jobs:
               name = re.match(r"[A-Za-z0-9_.-]+", dep).group()
               project[name] = dep[len(name):]
           run = p["tool"]["pixi"]["package"]["run-dependencies"]
-          others = {k: v for k, v in run.items() if k != "python"}
+          # the packages of the urbandev channel are only in run-dependencies
+          urbandev = {"provenancehelpers"}
+          others = {k: v for k, v in run.items() if k != "python" and k not in urbandev}
           assert project == others, f"project.dependencies {project} != run-dependencies {others}"
           # the oldest environment pins the lower bounds
           oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]
           for name, spec in run.items():
               lower = re.match(r">=([^,]+)", spec).group(1)
-              assert oldest[name] == f"{lower}.*", f"oldest {name} {oldest[name]} != {lower}.*"
+              pin = oldest[name]["version"] if isinstance(oldest[name], dict) else oldest[name]
+              assert pin == f"{lower}.*", f"oldest {name} {pin} != {lower}.*"
           python = re.match(r">= ?([0-9.]+)", p["project"]["requires-python"]).group(1)
           assert run["python"] == f">={python}", f"run-dependencies python != >={python}"
           PY

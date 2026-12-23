@@ -4,6 +4,21 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- New dependency: provenancehelpers (>=0.1.0, urbandev channel), the
+  provenance block stored in the `provenance` key of the Parquet metadata.
+- `Dataset.provenance()`: the most recent valid provenance block of the
+  Parquet files of a dataset (footers only).
+- STAC: the provenance is added to the collection, with the processing
+  extension (v1.2.0): a provider with the `processor` role, its
+  `processing:software`, `processing:datetime` and `processing:lineage`;
+  `processing:datetime` on each Parquet asset; `derived_from` links to the
+  `dataset` of the sources, besides those of `metadata.yaml`.
+- README: "Produced by", "Source file" and "Steps" rows.
+- `check()` rule `provenance`: a Parquet file with an invalid provenance block,
+  as the blocks written by urbanstreets before provenancehelpers.
+
 ## 0.4.0 (2026-12-23)
 
 - New dependency: PyYAML (>=6.0.1), to read `metadata.yaml`.

@@ -41,6 +41,19 @@ def readme(dataset: Dataset, collection: dict) -> str:
         facts.append(("Keywords", ", ".join(meta["keywords"])))
     for ref in meta.get("derived_from") or []:
         facts.append(("Derived from", f"`{ref}`"))
+    provenance = dataset.provenance()
+    if provenance is not None:
+        producer = provenance["producer"]
+        text = " ".join(filter(None, [producer["name"], producer.get("version")]))
+        if producer.get("format_version"):
+            text += f" (format {producer['format_version']})"
+        facts.append(("Produced by", f"{text}, {provenance['created'][:10]}"))
+        for src in provenance.get("sources", []):
+            edition = f" ({src['edition']})" if src.get("edition") else ""
+            facts.append(("Source file", f"`{src['file']}`{edition}"))
+        steps = [s["name"] for s in provenance.get("steps", [])]
+        if steps:
+            facts.append(("Steps", ", ".join(steps)))
     start, end = collection["extent"]["temporal"]["interval"][0]
     if start or end:
         facts.append(("Period", f"{(start or '…')[:10]} – {(end or '…')[:10]}"))

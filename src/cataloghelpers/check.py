@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+import provenancehelpers as ph
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -53,6 +54,7 @@ RULES = {
     "empty": "dataset without files",
     "schema": "Parquet file whose schema differs from the dataset's first file",
     "unreadable": "Parquet file whose schema cannot be read",
+    "provenance": "Parquet file with an invalid or older provenance block",
     "geoparquet": "Parquet file with a WKB geometry column but no GeoParquet metadata",
     "metadata-missing": "dataset folder without metadata.yaml",
     "metadata": "invalid metadata.yaml, or a reference to a missing dataset or file",
@@ -205,6 +207,17 @@ def _check_schemas(files: list[Path], add) -> None:
                 "geoparquet",
                 "No GeoParquet metadata (CRS, bbox): write it with geopandas.",
             )
+        block = ph.from_metadata(schema.metadata)
+        if block is not None:
+            problems = ph.validate(block)
+            if problems:
+                add(
+                    f,
+                    "provenance",
+                    "Provenance block not valid (older format?): "
+                    + "; ".join(problems[:3])
+                    + ".",
+                )
         columns = [(field.name, field.type) for field in schema]
         if reference is None:
             reference = (f, columns)
