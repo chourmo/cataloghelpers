@@ -4,7 +4,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from cataloghelpers import RULES, Catalog, Category, Dataset, is_edition_name
+from cataloghelpers import (
+    RULES,
+    Catalog,
+    Category,
+    Dataset,
+    NotFoundError,
+    is_edition_name,
+)
 
 
 def write_parquet(path, columns=None):
@@ -45,32 +52,32 @@ def test_bad_edition_names(name):
     assert not is_edition_name(name)
 
 
-def test_editions_and_latest(catalog):
+def test_editions_and_latest_edition(catalog):
     ds = catalog.dataset("roads", "sources", "bdtopo")
     assert ds.editions() == ["2025-03", "2026-03"]
-    assert ds.latest() == "2026-03"
+    assert ds.latest_edition() == "2026-03"
     assert ds.edition_path() == ds.path / "2026-03"
     assert ds.edition_path("2025-03") == ds.path / "2025-03"
 
 
 def test_edition_path_missing(catalog):
     ds = catalog.dataset("roads", "sources", "bdtopo")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(NotFoundError):
         ds.edition_path("2024")
 
 
-def test_latest_without_edition(catalog):
+def test_latest_edition_without_edition(catalog):
     ds = catalog.dataset("roads", "data", "network")
     assert ds.editions() == []
     with pytest.raises(LookupError):
-        ds.latest()
+        ds.latest_edition()
 
 
 def test_new_edition(catalog):
     ds = catalog.dataset("roads", "sources", "bdtopo")
     path = ds.new_edition("2026-09")
     assert path.is_dir()
-    assert ds.latest() == "2026-09"
+    assert ds.latest_edition() == "2026-09"
     with pytest.raises(FileExistsError):
         ds.new_edition("2026-09")
     with pytest.raises(ValueError, match="ISO"):
@@ -100,12 +107,12 @@ def test_partitions(catalog):
 def test_files_filtered_by_partition(catalog):
     ds = catalog.dataset("roads", "data", "network")
     assert len(ds.files("*.parquet")) == 3
-    files = ds.files(year=2026)
+    files = ds.files(where={"year": 2026})
     assert [f.parent.name for f in files] == ["week=1", "week=2"]
-    assert len(ds.files(year=2026, week="2")) == 1
-    assert ds.files(year=2024) == []
+    assert len(ds.files(where={"year": 2026, "week": "2"})) == 1
+    assert ds.files(where={"year": 2024}) == []
     with pytest.raises(ValueError, match="Unknown"):
-        ds.files(month=1)
+        ds.files(where={"month": 1})
 
 
 def test_partition_path(catalog):
@@ -155,9 +162,14 @@ def test_dataset_lookup_case_and_normalization(catalog):
     assert ds.theme == "roads"
 
 
-@pytest.mark.parametrize("name", ["missing", "_manifest", "", "../roads"])
-def test_dataset_missing(catalog, name):
-    with pytest.raises(ValueError, match="does not exist"):
+def test_dataset_missing(catalog):
+    with pytest.raises(NotFoundError, match="does not exist"):
+        catalog.dataset("roads", "sources", "missing")
+
+
+@pytest.mark.parametrize("name", ["_manifest", "", "../roads"])
+def test_dataset_invalid_name(catalog, name):
+    with pytest.raises(ValueError, match="Invalid"):
         catalog.dataset("roads", "sources", name)
 
 
@@ -180,7 +192,7 @@ def test_create_dataset_over_a_file(catalog):
 
 
 def test_create_dataset_requires_theme(catalog):
-    with pytest.raises(ValueError, match="does not exist"):
+    with pytest.raises(NotFoundError, match="does not exist"):
         catalog.create_dataset("missing", "data", "x")
 
 
@@ -330,3 +342,69 @@ def test_check_of_a_theme(catalog):
     catalog.create_theme("air")
     (catalog.path / "air" / "Data" / "x.csv").write_text("x")
     assert {i.theme for i in catalog.check("air")} == {"air"}
+
+
+def test_dataset_check(catalog):
+    data = catalog.path / "roads" / "Data" / "network"
+    write_parquet(data / "year=2026" / "week=2" / "data-0.parquet", {"id": ["a"]})
+    ds = catalog.dataset("roads/Data/network")
+    issues = ds.check()
+    assert issues and all(i.path.startswith("roads/Data/network") for i in issues)
+    assert ("roads/Data/network/year=2026/week=2/data-0.parquet", "schema") in {
+        (i.path, i.rule) for i in issues
+    }
+    assert [i for i in catalog.check() if i.path.startswith("roads/Data/network")] == (
+        issues
+    )
+
+
+# --- writing files ------------------------------------------------------
+
+
+def test_files_partition_key_named_edition(catalog):
+    ds = catalog.create_dataset("roads", "data", "routes")
+    for zone, edition in [("R93", "2026-03-15"), ("R93", "2025-12-15")]:
+        write_parquet(ds.write_path(f"zone={zone}/edition={edition}/routes.parquet"))
+    files = ds.files("*.parquet", where={"edition": "2026-03-15"})
+    assert [f.parent.name for f in files] == ["edition=2026-03-15"]
+    with pytest.raises(NotFoundError):
+        ds.files(edition="2026-03-15")  # an edition folder, not a partition
+
+
+def test_write_path(catalog):
+    ds = catalog.create_dataset("roads", "data", "lanes")
+    path = ds.write_path("year=2026/part-0.parquet")
+    assert path == ds.path / "year=2026" / "part-0.parquet"
+    assert path.parent.is_dir() and not path.exists()
+    path.write_text("x")
+    with pytest.raises(FileExistsError):
+        ds.write_path("year=2026/part-0.parquet")
+    assert ds.write_path("year=2026/part-0.parquet", overwrite=True) == path
+    with pytest.raises(IsADirectoryError):
+        ds.write_path("year=2026")
+    with pytest.raises(ValueError, match="outside"):
+        ds.write_path("../other.parquet")
+
+
+def test_write_path_single_file(catalog):
+    ds = catalog.dataset("roads", "sources", "loose.csv")
+    with pytest.raises(ValueError, match="single file"):
+        ds.write_path("x.csv")
+
+
+def test_add_file(catalog, tmp_path):
+    src = tmp_path / "raw.zip"
+    src.write_text("raw")
+    ds = catalog.dataset("roads", "sources", "bdtopo")
+    dest = ds.add_file(src, edition="2026-09")
+    assert dest == ds.path / "2026-09" / "raw.zip"
+    assert ds.latest_edition() == "2026-09"
+    with pytest.raises(FileExistsError):
+        ds.add_file(src, edition="2026-09")
+    src.write_text("new")
+    assert ds.add_file(src, edition="2026-09", overwrite=True).read_text() == "new"
+    assert ds.add_file(src) == ds.path / "raw.zip"
+    with pytest.raises(ValueError, match="ISO"):
+        ds.add_file(src, edition="septembre")
+    with pytest.raises(FileNotFoundError):
+        ds.add_file(tmp_path / "ghost.zip")

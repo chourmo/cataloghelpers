@@ -8,11 +8,12 @@ from cataloghelpers import Catalog
 
 cat = Catalog("my_catalog", create=True)
 cat.create_theme("roads")
-cat.add_file("roads", "sources", "raw.csv")
-cat.list_files("roads", "sources")
+raw = cat.create_dataset("roads", "sources", "counts")
+raw.add_file("raw.csv", edition="2026-03")
 
 # where to write a result; the file is written by any library
-path = cat.write_path("roads", "data", "2026/roads.parquet")
+network = cat.create_dataset("roads", "data", "network")
+path = network.write_path("year=2026/roads.parquet")
 ```
 
 Theme and category names are compared in Unicode NFC and without case, so
@@ -20,6 +21,11 @@ Theme and category names are compared in Unicode NFC and without case, so
 on disk. Folders whose name starts with `.` or `_` are ignored at every level
 (themes, datasets, editions, partitions), as pyarrow does: a `_archive` folder
 at the root can keep files out of the catalog.
+
+A theme, category folder, dataset or edition missing from the catalog raises
+`NotFoundError` (a `LookupError`); an invalid name or argument raises
+`ValueError`. Options such as `create`, `overwrite` or `apply` are given by
+keyword.
 
 ## Datasets
 
@@ -34,15 +40,20 @@ category folder:
 ```python
 bdtopo = cat.dataset("roads", "sources", "bdtopo")
 bdtopo.editions()  # ["2025-03", "2026-03"]
-bdtopo.files("*.gpkg", edition=bdtopo.latest())
+bdtopo.files("*.gpkg", edition=bdtopo.latest_edition())
 
-network = cat.create_dataset("roads", "data", "network")
+cat.datasets()  # all the datasets; cat.datasets("roads", "data") for one category
+"roads/Data/network" in cat  # True
+network = cat.dataset("roads/Data/network")  # a reference, as network.ref
 network.partitions()  # [{"year": "2026", "week": "3"}, ...]
-network.files(year=2026)
+network.files(where={"year": 2026})
 network.path  # a plain folder, readable by pyarrow, DuckDB or geopandas
 
 cat.inventory()  # one row per dataset and edition, a table in marimo
 cat.check()  # layout problems: loose files, formats, names, partitions, schemas
+network.check()  # the same, for one dataset
+cat.find("*.gpkg")  # files of all themes, without the hidden ones
+cat.summary()  # a compact Markdown index of the datasets, for a person or an agent
 ```
 
 ## Metadata
