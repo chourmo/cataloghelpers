@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 0.5.0 (2026-12-23)
 
 - New dependency: provenancehelpers (>=0.1.0, urbandev channel), the
   provenance block stored in the `provenance` key of the Parquet metadata.
