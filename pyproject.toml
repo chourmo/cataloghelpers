@@ -1,6 +1,6 @@
 [project]
 name = "cataloghelpers"
-version = "0.10.0"
+version = "1.0.0"
 description = "Helpers for a simple directory-based data catalog"
 license = "MIT"
 readme = "README.md"
@@ -19,7 +19,7 @@ preview = ["pixi-build"]
 
 [tool.pixi.package]
 name = "cataloghelpers"
-version = "0.10.0"
+version = "1.0.0"
 
 [tool.pixi.package.build]
 backend = { name = "pixi-build-python", version = "0.*" }
@@ -59,8 +59,18 @@ pytest = ">=9.2.0,<10"
 [tool.pixi.feature.oldest.pypi-dependencies]
 cataloghelpers = { path = ".", editable = true }
 
+# the documentation, built by the CI: pixi run -e docs docs
+[tool.pixi.feature.docs.dependencies]
+sphinx = ">=9.2.0,<10"
+pydata-sphinx-theme = ">=0.25.0,<0.26"
+myst-parser = ">=5.2.0,<6"
+
+[tool.pixi.feature.docs.tasks]
+docs = "sphinx-build -W --keep-going -b html docs docs/_build/html"
+
 [tool.pixi.environments]
 oldest = { features = ["oldest"], no-default-feature = true }
+docs = ["docs"]
 
 [tool.pixi.tasks]
 test = "pytest"

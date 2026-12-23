@@ -44,7 +44,23 @@ class SchemaChangeError(ValueError):
 
 @dataclass(frozen=True)
 class Snapshot:
-    """A manifest of a dataset, as read from its file."""
+    """A manifest of a dataset, as read from its file.
+
+    Attributes:
+        path (Path): The manifest file, in the ``_manifest`` folder.
+        number (int): Number of the snapshot, from 1.
+        created (str): Creation time, ISO 8601.
+        tags (list[str]): Tags given to ``Dataset.write_snapshot()``.
+        schema_version (int or None): Incremented when the columns change;
+            None without Parquet file.
+        schema (list or None): Columns ``[name, type]`` of the first Parquet
+            file.
+        files (list[dict]): One entry per file: ``path`` (relative), ``size``
+            and ``modified``; ``rows``, ``bbox`` and ``geoparquet_version``
+            for Parquet files; ``sha256`` with a checksum; ``edition`` or
+            ``partition`` when they apply.
+        data (dict): The whole manifest.
+    """
 
     path: Path
     number: int
