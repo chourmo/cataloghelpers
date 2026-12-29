@@ -77,7 +77,8 @@ def _relative_parts(filename: str | PurePath) -> tuple[str, ...]:
     """
     path = PurePath(filename)
     parts = tuple(p for p in path.parts if p != ".")
-    if path.is_absolute() or path.drive or not parts or ".." in parts:
+    # anchor: a drive or a leading separator; on Windows "/x" is not absolute
+    if path.anchor or not parts or ".." in parts:
         raise ValueError(f"'{filename}' points outside the catalog.")
     return parts
 

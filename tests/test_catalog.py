@@ -66,13 +66,18 @@ def config_home(tmp_path, monkeypatch):
     return tmp_path / "config"
 
 
+def set_home(monkeypatch, path):
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("USERPROFILE", str(path))  # the home folder on Windows
+
+
 def test_config_path(config_home):
     assert config_path() == config_home / "cataloghelpers" / "config.toml"
 
 
 def test_config_path_without_xdg(monkeypatch, tmp_path):
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    set_home(monkeypatch, tmp_path)
     assert config_path() == tmp_path / ".config" / "cataloghelpers" / "config.toml"
 
 
@@ -82,7 +87,7 @@ def test_default_from_environment(config_home, tmp_path, monkeypatch):
 
 
 def test_default_expands_home(config_home, tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    set_home(monkeypatch, tmp_path)
     (tmp_path / "Data").mkdir()
     monkeypatch.setenv("CATALOGHELPERS_ROOT", "~/Data")
     assert Catalog.default().path == tmp_path / "Data"

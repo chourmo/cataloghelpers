@@ -465,8 +465,8 @@ class Catalog:
         columns of the first Parquet file (read from its footer only) and
         notes. Made to be read in one go, by a person or an AI agent, instead
         of browsing the folders; write it where it is useful
-        (``path.write_text(catalog.summary())``). It contains no data, but
-        the names and columns of the datasets.
+        (``path.write_text(catalog.summary(), encoding="utf-8")``). It contains no
+        data, but the names and columns of the datasets.
         """
         from .summary import summary
 

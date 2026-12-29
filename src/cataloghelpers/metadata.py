@@ -171,7 +171,7 @@ def validate_metadata(data: dict) -> list[str]:
     for name in data.get("documentation") or []:
         if isinstance(name, str):
             path = PurePath(name)
-            if path.is_absolute() or ".." in path.parts:
+            if path.anchor or ".." in path.parts:
                 problems.append(f"documentation '{name}' must be inside the dataset")
 
     derived = data.get("derived_from")
