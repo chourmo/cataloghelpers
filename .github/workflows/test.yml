@@ -42,9 +42,16 @@ jobs:
           urbandev = {"provenancehelpers"}
           others = {k: v for k, v in run.items() if k != "python" and k not in urbandev}
           assert project == others, f"project.dependencies {project} != run-dependencies {others}"
+          extras = {}
+          for deps in p["project"]["optional-dependencies"].values():
+              for dep in deps:
+                  name = re.match(r"[A-Za-z0-9_.-]+", dep).group()
+                  extras[name] = dep[len(name):]
+          constraints = p["tool"]["pixi"]["package"]["run-constraints"]
+          assert extras == constraints, f"extras {extras} != run-constraints {constraints}"
           # the oldest environment pins the lower bounds
           oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]
-          for name, spec in run.items():
+          for name, spec in {**run, **constraints}.items():
               lower = re.match(r">=([^,]+)", spec).group(1)
               pin = oldest[name]["version"] if isinstance(oldest[name], dict) else oldest[name]
               assert pin == f"{lower}.*", f"oldest {name} {pin} != {lower}.*"
@@ -59,11 +66,21 @@ jobs:
   test:
     # the latest versions (default environment) and the oldest supported ones
     # (Python 3.11 and the lower bounds of the dependencies)
+    # on Linux, and the latest versions on macOS (arm64) and Windows too
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         environment: [default, oldest]
-    runs-on: ubuntu-latest
+        include:
+          - os: macos-latest
+            environment: default
+          - os: windows-latest
+            environment: default
+    runs-on: ${{ matrix.os }}
+    # macOS runners are often unavailable: the macOS job does not block, run the
+    # tests on a Mac before merging when it stays pending or fails
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
 
     steps:
       - uses: actions/checkout@v5
