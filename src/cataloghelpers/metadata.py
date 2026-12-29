@@ -5,6 +5,7 @@ Keys are in English and keep the meaning of their STAC equivalent, so that
 """
 
 import datetime as dt
+import re
 from pathlib import Path, PurePath
 
 import provenancehelpers as ph
@@ -55,6 +56,7 @@ providers:                  # roles: producer, licensor, processor, host
 #   Method, update frequency.
 # download: {}              # reserved for urbandata-fr
 # retention: {keep: 1}      # Sources: editions kept by purge(); needs download
+#                           # or {max_size: 20 GB}: a cache without editions
 # partitioning:             # Data: partition keys computed from a column
 #   year: {column: date, transform: year}   # identity, year, month or day
 # columns:                  # documentation of the columns (see columns_template())
@@ -201,19 +203,11 @@ def validate_metadata(data: dict) -> list[str]:
     if "download" in data and not isinstance(data["download"], dict):
         problems.append("'download' must be a mapping")
 
-    retention = data.get("retention")
-    if "retention" in data:
-        keep = retention.get("keep") if isinstance(retention, dict) else None
-        if (
-            not isinstance(retention, dict)
-            or set(retention) != {"keep"}
-            or isinstance(keep, bool)
-            or not isinstance(keep, int)
-            or keep < 1
-        ):
-            problems.append(
-                "'retention' must be {keep: N}, N the editions kept (1 or more)"
-            )
+    if "retention" in data and not _is_retention(data["retention"]):
+        problems.append(
+            "'retention' must be {keep: N}, N the editions kept (1 or more), "
+            "or {max_size: S}, S a size such as 20 GB or a number of bytes"
+        )
 
     if "partitioning" in data:
         problems += validate_partitioning(data["partitioning"])
@@ -222,10 +216,52 @@ def validate_metadata(data: dict) -> list[str]:
     return problems
 
 
+SIZE_UNITS = {"B": 1, "KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
+_SIZE = re.compile(r"\s*(\d+(?:\.\d+)?)\s*([KMGT]?B)\s*", re.IGNORECASE)
+
+
+def parse_size(value) -> int | None:
+    """A size in bytes: a positive integer, or a text such as "500 MB" or
+    "1.5 GB" (decimal units); None if ``value`` is neither."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        match = _SIZE.fullmatch(value)
+        if match is None:
+            return None
+        value = int(float(match[1]) * SIZE_UNITS[match[2].upper()])
+    return value if isinstance(value, int) and value > 0 else None
+
+
+def format_size(size: int) -> str:
+    """A size in bytes as a short text, e.g. "1.5 GB"."""
+    for unit in ("TB", "GB", "MB", "KB"):
+        if size >= SIZE_UNITS[unit]:
+            return f"{size / SIZE_UNITS[unit]:.3g} {unit}"
+    return f"{size} B"
+
+
+def _is_retention(retention) -> bool:
+    if not isinstance(retention, dict) or len(retention) != 1:
+        return False
+    ((key, value),) = retention.items()
+    if key == "keep":
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+    return key == "max_size" and parse_size(value) is not None
+
+
 def retention_keep(data: dict | None) -> int | None:
     """Number of editions kept by the retention of a metadata dict, or None."""
     retention = (data or {}).get("retention")
     return retention.get("keep") if isinstance(retention, dict) else None
+
+
+def retention_max_size(data: dict | None) -> int | None:
+    """Size limit, in bytes, of the retention of a metadata dict, or None."""
+    retention = (data or {}).get("retention")
+    if not isinstance(retention, dict):
+        return None
+    return parse_size(retention.get("max_size"))
 
 
 def is_downloadable(data: dict | None) -> bool:
