@@ -65,7 +65,8 @@ metadata_version: 1
 title: Road network
 description: Road network of the region, as published.
 license: etalab-2.0
-"""
+""",
+    encoding="utf-8",
 )
 roads.metadata_path.write_text(
     """\
@@ -74,7 +75,8 @@ title: Roads
 description: Roads, in Parquet.
 license: etalab-2.0
 derived_from: [Roads/Sources/network]
-"""
+""",
+    encoding="utf-8",
 )
 assert catalog.check() == []
 ```

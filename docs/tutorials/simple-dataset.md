@@ -62,7 +62,8 @@ providers:
   - name: City open data portal
     roles: [producer, licensor]
 via: https://example.org/bike-counts
-"""
+""",
+    encoding="utf-8",
 )
 source.metadata()["title"]  # 'Bike counts', after validation
 ```
@@ -122,7 +123,8 @@ columns:
   station: {description: Identifier of the counting station}
   day: {description: Day of the count}
   count: {description: Number of bikes counted during the day, unit: bike}
-"""
+""",
+    encoding="utf-8",
 )
 counts.columns()["count"]["unit"]  # 'bike'
 ```

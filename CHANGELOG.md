@@ -4,6 +4,14 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- The conda package constrains pyproj (`>=3.7.1,<4`) when it is installed,
+  and pip has it as the `geo` extra. Tests also run on macOS and Windows.
+- Windows: `write_path` refuses a name starting with a separator, such as
+  `/tmp/x.csv`, which pointed to the root of the drive; same check for the
+  documentation of `metadata.yaml`.
+
 ## 1.1.0 (2026-12-29)
 
 - `retention: {max_size: 20 GB}` in `metadata.yaml`, instead of `keep`: a size

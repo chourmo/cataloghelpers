@@ -103,7 +103,8 @@ derived_from: [Mobility/Sources/survey]
 partitioning:
   year: {column: start, transform: year}
   month: {column: start, transform: month}
-"""
+""",
+    encoding="utf-8",
 )
 ```
 
@@ -116,7 +117,8 @@ survey = catalog.create_dataset("Mobility", "sources", "survey")
 survey.new_edition("2026")
 (survey.edition_path("2026") / "survey_2026.csv").write_text("MODE_PRINC\nB\n")
 survey.metadata_path.write_text(
-    "metadata_version: 1\ntitle: Survey\ndescription: Household survey.\nlicense: other\n"
+    "metadata_version: 1\ntitle: Survey\ndescription: Household survey.\nlicense: other\n",
+    encoding="utf-8",
 )
 assert catalog.check() == []
 ```

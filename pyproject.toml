@@ -8,6 +8,11 @@ authors = [{ name = "chourmo", email = "vincenttinet@icloud.com" }]
 requires-python = ">=3.11"
 dependencies = ["pyarrow>=24.0.0,<27", "pyyaml>=6.0.1,<7"]
 
+[project.optional-dependencies]
+# extents in WGS 84 in the STAC files; same bounds as
+# [tool.pixi.package.run-constraints], checked by the CI
+geo = ["pyproj>=3.7.1,<4"]
+
 [build-system]
 build-backend = "hatchling.build"
 requires = ["hatchling"]
@@ -33,6 +38,10 @@ pyarrow = ">=24.0.0,<27"
 pyyaml = ">=6.0.1,<7"
 provenancehelpers = ">=0.2.0,<0.3"
 
+# the conda package does not install pyproj, but constrains its version
+[tool.pixi.package.run-constraints]
+pyproj = ">=3.7.1,<4"
+
 [tool.pixi.dependencies]
 python = ">=3.11,<3.15"
 pyarrow = ">=26.0.1,<27"
@@ -55,6 +64,8 @@ pyarrow = "24.0.0.*"
 pyyaml = "6.0.1.*"
 provenancehelpers = { version = "0.2.0.*", channel = "https://prefix.dev/urbandev" }
 pytest = ">=9.2.0,<10"
+pyproj = "3.7.1.*"
+pystac = ">=1.16.1,<2"
 
 [tool.pixi.feature.oldest.pypi-dependencies]
 cataloghelpers = { path = ".", editable = true }

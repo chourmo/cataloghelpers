@@ -32,7 +32,8 @@ title: Housing prices
 description: Median price of the flats sold, by commune. Sales of 2025.
 license: etalab-2.0
 notes: Communes with fewer than 10 sales have no price.
-"""
+""",
+    encoding="utf-8",
 )
 ```
 
@@ -46,7 +47,7 @@ and regenerate it with the READMEs.
 ```python
 from pathlib import Path
 
-Path("catalog/SUMMARY.md").write_text(catalog.summary())
+Path("catalog/SUMMARY.md").write_text(catalog.summary(), encoding="utf-8")
 print(catalog.summary("Housing"))  # one theme, for a large catalog
 ```
 
@@ -105,13 +106,13 @@ replaces the key.
 ```python
 print(prices.columns_template())
 
-text = prices.metadata_path.read_text()
+text = prices.metadata_path.read_text(encoding="utf-8")
 text = text[: text.index("columns:")] + (
     "columns:\n"
     "  commune: {description: INSEE code of the commune}\n"
     "  price_m2: {description: Median price, unit: EUR/m2}\n"
 )
-prices.metadata_path.write_text(text)
+prices.metadata_path.write_text(text, encoding="utf-8")
 assert prices.check() == []
 ```
 
