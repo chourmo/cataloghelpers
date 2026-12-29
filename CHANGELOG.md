@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.1.0 (2026-12-29)
 
 - `retention: {max_size: 20 GB}` in `metadata.yaml`, instead of `keep`: a size
   limit for a Sources dataset without editions (a cache of files). `purge()`
