@@ -1,11 +1,13 @@
 """Retention of Sources editions (purge) and possible space savings."""
 
+import os
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from cataloghelpers import Catalog
-from cataloghelpers.metadata import validate_metadata
+from cataloghelpers.metadata import parse_size, validate_metadata
 
 META = """\
 metadata_version: 1
@@ -157,3 +159,129 @@ def test_savings_purgeable_and_filter(catalog):
     assert rows[0]["purgeable"] == rows[0]["old_editions"] == 300
     source(catalog).purge(apply=True)
     assert catalog.savings() == []
+
+
+# --- size limit --------------------------------------------------------------
+
+CACHE = "download: {provider: lidarhd}\nretention: {max_size: 250}\n"
+
+
+@pytest.fixture
+def cache(tmp_path):
+    """A dataset of four tiles of 100 bytes, downloaded in the order d, a, c, b."""
+    cat = Catalog(tmp_path / "catalog", create=True)
+    cat.create_theme("Relief")
+    ds = cat.create_dataset("Relief", "sources", "mnt")
+    for age, name in enumerate("dacb"):
+        path = ds.path / f"{name}.tif"
+        path.write_bytes(b"x" * 100)
+        os.utime(path, (1_000_000 + age, 1_000_000 + age))
+    write_meta(ds, CACHE)
+    return cat
+
+
+def tiles(cat):
+    return cat.dataset("Relief", "sources", "mnt")
+
+
+def names(paths):
+    return [p.name for p in paths]
+
+
+@pytest.mark.parametrize(
+    "value, size",
+    [
+        (1500, 1500),
+        ("500 MB", 500_000_000),
+        ("1.5GB", 1_500_000_000),
+        ("2 tb", 2_000_000_000_000),
+        ("7 B", 7),
+        (0, None),
+        (-1, None),
+        (True, None),
+        (1.5, None),
+        ("20", None),
+        ("GB", None),
+        ("20 GiB", None),
+        ("0 GB", None),
+    ],
+)
+def test_parse_size(value, size):
+    assert parse_size(value) == size
+
+
+@pytest.mark.parametrize(
+    "retention, ok",
+    [
+        ({"max_size": "20 GB"}, True),
+        ({"max_size": 1000}, True),
+        ({"max_size": "big"}, False),
+        ({"max_size": "1 GB", "keep": 1}, False),
+        ({}, False),
+    ],
+)
+def test_validate_max_size(retention, ok):
+    data = {
+        "metadata_version": 1,
+        "title": "t",
+        "description": "d",
+        "license": "other",
+        "retention": retention,
+    }
+    assert (validate_metadata(data) == []) is ok
+
+
+def test_max_size_deletes_the_oldest_downloads(cache):
+    ds = tiles(cache)
+    assert names(ds.purgeable()) == ["d.tif", "a.tif"]
+    assert names(ds.purge()) == ["d.tif", "a.tif"]  # dry run
+    assert (ds.path / "d.tif").exists()
+    assert names(cache.purge(apply=True)) == ["d.tif", "a.tif"]
+    assert sorted(p.name for p in ds.path.glob("*.tif")) == ["b.tif", "c.tif"]
+    assert ds.purge(apply=True) == []
+
+
+def test_max_size_protects_other_files(cache):
+    ds = tiles(cache)
+    others = ["_docs/doc.pdf", ".DS_Store", "e.tif.part", "e.tif.raw", "notice.pdf"]
+    (ds.path / "_docs").mkdir()
+    for name in others:
+        (ds.path / name).write_bytes(b"y" * 1000)
+        os.utime(ds.path / name, (0, 0))  # the oldest
+    write_meta(ds, CACHE.replace("250", "1") + "documentation: [notice.pdf]\n")
+    ds.purge(apply=True)
+    assert all((ds.path / name).exists() for name in others)
+    assert ds.metadata_path.exists()
+    assert list(ds.path.glob("*.tif")) == []
+
+
+def test_max_size_needs_a_download_configuration(cache):
+    ds = tiles(cache)
+    write_meta(ds, "retention: {max_size: 250}\n")
+    with pytest.raises(ValueError, match="downloaded again"):
+        ds.purge(apply=True)
+    assert cache.purge(apply=True) == []
+    assert [i.rule for i in cache.check()] == ["retention"]
+    assert len(list(ds.path.glob("*.tif"))) == 4
+
+
+def test_max_size_refuses_editions(cache):
+    ds = tiles(cache)
+    (ds.new_edition("2026") / "data.gpkg").write_bytes(b"x" * 1000)
+    assert ds.purgeable() == []
+    with pytest.raises(ValueError, match="without editions"):
+        ds.purge(apply=True)
+    assert cache.purge(apply=True) == []
+    [issue] = [i for i in cache.check() if i.rule == "retention"]
+    assert "without editions" in issue.message
+
+
+def test_max_size_in_check_and_savings(cache):
+    [issue] = cache.check()
+    assert issue.rule == "purgeable"
+    assert "2 file(s), 200 B, beyond max_size (250 B)" in issue.message
+    [row] = cache.savings()
+    assert (row["purgeable"], row["possible"], row["old_editions"]) == (200, 200, 0)
+    cache.purge(apply=True)
+    assert cache.check() == []
+    assert cache.savings() == []

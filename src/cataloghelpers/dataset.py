@@ -16,6 +16,7 @@ from .metadata import (
     is_downloadable,
     load_metadata,
     retention_keep,
+    retention_max_size,
     validate_metadata,
 )
 from .names import (
@@ -26,6 +27,9 @@ from .names import (
     _relative_parts,
     is_visible,
 )
+
+PARTIAL_SUFFIXES = frozenset({".part", ".raw", ".tmp"})
+"""Suffixes of unfinished downloads, never purged."""
 
 if TYPE_CHECKING:
     from .check import Issue
@@ -380,45 +384,85 @@ class Dataset:
     # --- retention ------------------------------------------------------
 
     def purgeable(self) -> list[Path]:
-        """Edition folders beyond the retention of ``metadata.yaml``.
+        """What the retention of ``metadata.yaml`` lets ``purge()`` delete.
 
-        The editions older than the ``keep`` most recent ones of
-        ``retention: {keep: N}``; an empty list without retention.
+        With ``retention: {keep: N}``, the edition folders older than the N
+        most recent ones. With ``retention: {max_size: S}``, for a dataset
+        without edition folders (a cache of files), the files downloaded the
+        longest ago (oldest modification time) until the others take S or
+        less. An empty list without retention, or for a Data dataset.
         """
-        keep = retention_keep(self.metadata())
-        if keep is None or self.category is not Category.SOURCES or self.is_file:
+        data = self.metadata()
+        if self.category is not Category.SOURCES or self.is_file:
             return []
-        editions = self.editions()
-        return [self.path / e for e in editions[: max(len(editions) - keep, 0)]]
+        keep = retention_keep(data)
+        if keep is not None:
+            editions = self.editions()
+            return [self.path / e for e in editions[: max(len(editions) - keep, 0)]]
+        max_size = retention_max_size(data)
+        if max_size is None or self.editions():
+            return []
+        files = [(p, p.stat()) for p in self._cached_files(data)]
+        files.sort(key=lambda f: (f[1].st_mtime_ns, f[0].as_posix()))
+        total = sum(stat.st_size for _, stat in files)
+        oldest = []
+        for path, stat in files:
+            if total <= max_size:
+                break
+            oldest.append(path)
+            total -= stat.st_size
+        return oldest
+
+    def _cached_files(self, data: dict) -> list[Path]:
+        """The files counted and purged by ``max_size``: not the files of the
+        catalog, the documentation, hidden files or unfinished downloads."""
+        documentation = {self.path / name for name in data.get("documentation") or []}
+        return [
+            p
+            for p in self.path.rglob("*")
+            if p.is_file()
+            and all(is_visible(part) for part in p.relative_to(self.path).parts)
+            and p.name not in CATALOG_FILES
+            and p.suffix.lower() not in PARTIAL_SUFFIXES
+            and p not in documentation
+        ]
 
     def purge(self, *, apply: bool = False) -> list[Path]:
-        """Deletes the editions beyond the retention, with ``apply=True``.
+        """Deletes what is beyond the retention, with ``apply=True``.
 
-        Without ``apply``, only returns the edition folders that would be
-        deleted (see ``purgeable()``). The most recent editions are always
-        kept, and only a Sources dataset that can be downloaded again (a
-        ``download`` configuration in ``metadata.yaml``) is purged.
+        Without ``apply``, only returns the edition folders (``keep``) or the
+        files (``max_size``) that would be deleted, see ``purgeable()``. Only a
+        Sources dataset that can be downloaded again (a ``download``
+        configuration in ``metadata.yaml``) is purged.
 
         Raises:
-            ValueError: If the dataset is not a Sources folder, or has no
-                ``retention`` or no ``download`` configuration.
+            ValueError: If the dataset is not a Sources folder, has no
+                ``retention`` or no ``download`` configuration, or has
+                ``max_size`` and edition folders.
             MetadataError: If ``metadata.yaml`` is invalid.
         """
         if self.category is not Category.SOURCES or self.is_file:
-            raise ValueError(f"{self!r}: only the editions of Sources are purged.")
+            raise ValueError(f"{self!r}: only Sources datasets are purged.")
         data = self.metadata()
-        if retention_keep(data) is None:
+        if retention_keep(data) is None and retention_max_size(data) is None:
             raise ValueError(f"{self!r} has no retention in its metadata.yaml.")
         if not is_downloadable(data):
             raise ValueError(
                 f"{self!r} cannot be downloaded again: add its download "
                 "configuration to metadata.yaml before purging."
             )
-        folders = self.purgeable()
+        if retention_max_size(data) is not None and self.editions():
+            raise ValueError(
+                f"{self!r}: max_size applies to a dataset without editions."
+            )
+        paths = self.purgeable()
         if apply:
-            for folder in folders:
-                shutil.rmtree(folder)
-        return folders
+            for path in paths:
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+        return paths
 
     def provenance(self) -> dict | None:
         """The most recent valid provenance block of the Parquet files.

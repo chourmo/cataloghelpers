@@ -10,10 +10,12 @@ import pyarrow.parquet as pq
 from .dataset import Dataset, is_edition_name, parse_partition
 from .metadata import (
     MetadataError,
+    format_size,
     is_downloadable,
     load_metadata,
     parse_reference,
     retention_keep,
+    retention_max_size,
     validate_metadata,
 )
 from .names import CATALOG_FILES, Category, is_visible
@@ -68,8 +70,10 @@ RULES = {
     "geoparquet": "Parquet file with a WKB geometry column but no GeoParquet metadata",
     "metadata-missing": "dataset folder without metadata.yaml",
     "metadata": "invalid metadata.yaml, or a reference to a missing dataset or file",
-    "retention": "retention in a Data dataset, or without a download configuration",
-    "purgeable": "Sources edition beyond the retention, to delete with purge()",
+    "retention": "retention in a Data dataset, without a download configuration, "
+    "or max_size with editions",
+    "purgeable": "Sources editions or files beyond the retention, to delete with "
+    "purge()",
     "partitioning": "declared partitioning absent from the folders or not matching "
     "the values of the files",
     "columns": "documented column absent from the files, or columns without "
@@ -329,10 +333,10 @@ def _check_metadata(root: Path, dataset: Dataset, add) -> dict | None:
     problems = validate_metadata(data)
     for problem in problems:
         add(path, "metadata", problem[0].upper() + problem[1:] + ".")
-    keep = retention_keep(data)
-    if keep is not None and not problems:
+    keep, max_size = retention_keep(data), retention_max_size(data)
+    if (keep is not None or max_size is not None) and not problems:
         if dataset.category is not Category.SOURCES:
-            add(path, "retention", "Retention applies to the editions of Sources only.")
+            add(path, "retention", "Retention applies to Sources only.")
         elif not is_downloadable(data):
             add(
                 path,
@@ -340,6 +344,17 @@ def _check_metadata(root: Path, dataset: Dataset, add) -> dict | None:
                 "Retention needs a download configuration: purge() refuses "
                 "this dataset.",
             )
+        elif max_size is not None and dataset.editions():
+            add(path, "retention", "max_size applies to a dataset without editions.")
+        elif max_size is not None:
+            if files := dataset.purgeable():
+                size = format_size(sum(f.stat().st_size for f in files))
+                add(
+                    dataset.path,
+                    "purgeable",
+                    f"{len(files)} file(s), {size}, beyond max_size "
+                    f"({format_size(max_size)}): delete with purge().",
+                )
         else:
             for folder in dataset.purgeable():
                 add(

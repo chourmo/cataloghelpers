@@ -13,6 +13,7 @@ from .metadata import (
     load_metadata,
     parse_reference,
     retention_keep,
+    retention_max_size,
 )
 from .names import CATALOG_FILES, Category, is_visible
 
@@ -107,6 +108,11 @@ def savings_row(dataset: Dataset, used_by: list[str]) -> dict:
         row["old_editions"] = sum(_size(_all_files(dataset.path / e)) for e in old)
         if keep is not None and row["downloadable"]:
             row["purgeable"] = row["old_editions"]
+        elif retention_max_size(data) is not None and row["downloadable"]:
+            try:
+                row["purgeable"] = _size(dataset.purgeable())
+            except MetadataError:  # reported by check()
+                pass
     elif dataset.category is Category.DATA:
         base = dataset.path
         for f in _all_files(base):
@@ -119,5 +125,7 @@ def savings_row(dataset: Dataset, used_by: list[str]) -> dict:
                 row["not_parquet"] += f.stat().st_size
             elif f.suffix.lower() == ".parquet" and _is_zstd(f) is False:
                 row["not_zstd"] += f.stat().st_size
-    row["possible"] = row["old_editions"] + row["not_parquet"] + row["not_zstd"]
+    # purgeable is a part of old_editions with keep, without editions otherwise
+    unused = max(row["old_editions"], row["purgeable"])
+    row["possible"] = unused + row["not_parquet"] + row["not_zstd"]
     return row

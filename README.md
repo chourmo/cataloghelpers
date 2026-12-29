@@ -163,15 +163,30 @@ download: {...}            # required: purge() refuses a dataset without it
 retention: {keep: 1}       # the most recent edition is kept
 ```
 
+A dataset without edition folders, such as a cache of raster tiles downloaded by
+area, takes a size limit instead: `purge()` then deletes the files downloaded the
+longest ago (oldest modification time) until the others fit.
+
+```yaml
+download: {provider: lidarhd}   # how to get the files again
+retention: {max_size: 20 GB}    # decimal units: KB, MB, GB, TB, or bytes
+```
+
+`purge()` is never run automatically. The files of the catalog, the
+documentation, hidden files and unfinished downloads (`.part`, `.raw`, `.tmp`)
+are neither counted nor deleted. Reading a file does not change its date: a tile
+used every day is still deleted if it was downloaded first. Copying or syncing
+the catalog may change the dates.
+
 ```python
-cat.purge()                # the edition folders that would be deleted
+cat.purge()                # the edition folders and files that would be deleted
 cat.purge(apply=True)      # deletes them (Sources only)
 dataset.purge(apply=True)  # one dataset
 cat.savings()              # where space could be saved, one row per dataset
 ```
 
-`check()` reports the purgeable editions, and a retention without download
-configuration or in a Data dataset. `savings()` gives, per dataset, the size of
+`check()` reports what is purgeable, a retention without download
+configuration or in a Data dataset, and `max_size` with editions. `savings()` gives, per dataset, the size of
 the editions older than those kept (1 without retention), what `purge()`
 deletes, the Data files not in Parquet and the Parquet files not compressed
 with ZSTD, and the datasets derived from it: the bytes concerned, not the bytes

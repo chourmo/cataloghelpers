@@ -355,13 +355,13 @@ class Catalog:
         return rows
 
     def purge(self, theme: str | None = None, *, apply: bool = False) -> list[Path]:
-        """Deletes the Sources editions beyond their retention, with ``apply=True``.
+        """Deletes what is beyond the retention of Sources, with ``apply=True``.
 
         Purges the Sources datasets whose ``metadata.yaml`` has a ``retention``
         and a ``download`` configuration (see ``Dataset.purge``); the others
         are left as they are (``check()`` reports a retention without download
         configuration). Without ``apply``, only returns the edition folders
-        that would be deleted.
+        (``keep``) and files (``max_size``) that would be deleted.
         """
         folders = []
         for dataset in self.datasets(theme):
@@ -384,12 +384,14 @@ class Catalog:
         Columns: theme, category, dataset; size (all its files); old_editions
         (Sources: editions older than the ``keep`` most recent ones of the
         retention, 1 without retention); purgeable (the part of old_editions
-        that ``purge()`` deletes: retention and download configuration);
+        that ``purge()`` deletes: retention and download configuration; with
+        ``max_size``, the files beyond the limit);
         downloadable (a ``download`` configuration); used_by (datasets whose
         ``derived_from`` lists it); not_parquet (Data: files in other formats,
         to convert); not_zstd (Data: Parquet files not compressed with ZSTD);
-        possible (old_editions + not_parquet + not_zstd: the bytes concerned,
-        not the bytes saved, except for purgeable).
+        possible (old_editions, or purgeable with ``max_size``, + not_parquet +
+        not_zstd: the bytes concerned, not the bytes saved, except for
+        purgeable).
         """
         everything = self.datasets()
         used = users(everything)
