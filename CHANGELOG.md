@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.2.0 (2026-12-31)
 
 - `Dataset.select()` returns a `View` of a Data dataset (columns, edition,
   partitions, zone), read by `View.read()`. A `Zone` can be an entity of a
