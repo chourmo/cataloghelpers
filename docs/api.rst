@@ -25,6 +25,18 @@ Datasets
 
 .. autofunction:: is_edition_name
 
+Views and export
+----------------
+
+See :meth:`Dataset.select`, :meth:`Catalog.zone` and
+:meth:`Catalog.export_geopackage`.
+
+.. autoclass:: View
+   :members: read
+
+.. autoclass:: Zone
+   :members:
+
 Snapshots
 ---------
 
@@ -82,6 +94,8 @@ to their description:
      - declared partitioning absent from the folders or not matching the values of the files
    * - ``columns``
      - documented column absent from the files, or columns without documentation in a partly documented dataset
+   * - ``styles``
+     - declared QGIS style without file, or using a column absent from the files
 
 Errors
 ------

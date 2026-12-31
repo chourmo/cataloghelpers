@@ -18,6 +18,7 @@ from .names import (
 )
 from .space import _key, savings_row, users
 from .stac import root_catalog, theme_catalog, write_json
+from .view import Zone
 
 ROOT_VARIABLE = "CATALOGHELPERS_ROOT"
 """Environment variable giving the root of the default catalog."""
@@ -401,6 +402,97 @@ class Catalog:
         ]
         rows = [r for r in rows if r["possible"]]
         return sorted(rows, key=lambda r: -r["possible"])
+
+    def zone(
+        self,
+        dataset: str | Dataset,
+        column: str,
+        value,
+        *,
+        level: str | None = None,
+        margin: float = 0,
+        edition: str | None = None,
+        where: dict | None = None,
+    ) -> Zone:
+        """The zone of an entity of a Data dataset, for ``Dataset.select()``.
+
+        ``catalog.zone("Areas/Data/communes", "insee", "13055", margin=100)``.
+        Needs shapely and pyproj.
+
+        Args:
+            dataset (str or Dataset): A dataset with a geometry, or its reference.
+            column (str): The column identifying the entities.
+            value: The value of the entity, or a list of values.
+            level (str): Level of the values when they are area codes: commune,
+                department, epci or iris; read from the ``area_columns`` of the
+                dataset by default. Codes are needed to limit the tables without
+                geometry.
+            margin (float): Margin around the entity, in meters.
+            edition, where: See ``Dataset.select()``.
+
+        Raises:
+            ValueError: If a value is not in the column, or the dataset has no
+                geometry or is not in Data.
+        """
+        from .view import make_zone
+
+        if not isinstance(dataset, Dataset):
+            dataset = self.dataset(dataset)
+        return make_zone(
+            dataset,
+            column,
+            value,
+            level=level,
+            margin=margin,
+            edition=edition,
+            where=where,
+        )
+
+    def export_geopackage(
+        self,
+        path: str | os.PathLike,
+        layers: dict,
+        *,
+        styles: dict | None = None,
+        crs=None,
+    ) -> list[dict]:
+        """Writes views and tables to a new GeoPackage, to open in QGIS.
+
+        ``catalog.export_geopackage("lot.gpkg", {"roads": roads.select(zone=zone),
+        "limits": limits})``. Nested columns are written as JSON text. The QGIS
+        styles of the datasets are copied into the file, and the default one is
+        applied when the layer is opened. The datasets, their editions, columns
+        and licenses are written in the metadata of the file, under
+        ``provenance``. Needs pyogrio, shapely and pyproj.
+
+        The access rights are not checked: make sure that the data can be given
+        to the people who will receive the file, and select the columns.
+
+        Args:
+            path (str or path-like): The ``.gpkg`` file. An existing file is
+                never replaced: it may have been edited.
+            layers (dict): By name of layer, a view (``Dataset.select()``), or a
+                table already computed and limited: a GeoDataFrame, a DataFrame
+                or a pyarrow Table (without geometry). The license of a table is
+                known when it carries a provenance block naming its datasets.
+            styles (dict): By name of layer, the style shown by default in QGIS:
+                the name of a style of the dataset, the path of a ``.qml`` file,
+                or False for no style.
+            crs: CRS of all the layers; by default, that of the first layer
+                with a geometry.
+
+        Returns:
+            One row per layer, as a list of dicts: layer, dataset, edition,
+            rows, columns (their number), json_columns, styles, license.
+
+        Raises:
+            FileExistsError: If the file exists.
+            ValueError: If a style doesn't exist, or two columns have the same
+                name without case.
+        """
+        from .export import export_geopackage
+
+        return export_geopackage(self, path, layers, styles=styles, crs=crs)
 
     def _described(self, theme: str | None) -> list[Dataset]:
         """Folder datasets with a ``metadata.yaml``."""

@@ -11,8 +11,10 @@ from pathlib import Path, PurePath
 import provenancehelpers as ph
 import yaml
 
+from .areas import validate_area_columns
 from .names import Category
 from .partitioning import validate_partitioning
+from .styles import validate_styles
 
 METADATA_FILE = "metadata.yaml"
 METADATA_VERSION = 1
@@ -30,6 +32,8 @@ OPTIONAL_KEYS = (
     "retention",
     "partitioning",
     "columns",
+    "area_columns",
+    "styles",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
 """The provider roles of STAC."""
@@ -65,6 +69,10 @@ providers:                  # roles: producer, licensor, processor, host
 #     description: Type of cycling facility
 #     values: {P: Path, L: Lane}   # codes and their labels
 #     source_column: FACILITY      # name in the source
+# area_columns:             # columns holding the code of a geographic area
+#   insee: {level: commune, vintage: 2026}   # commune, department, epci or iris
+# styles:                   # QGIS styles, .qml files of the _styles folder
+#   width: {file: width.qml, default: true, description: Width of the street}
 """
 """Content written by ``Dataset.write_metadata_template()``."""
 
@@ -213,6 +221,10 @@ def validate_metadata(data: dict) -> list[str]:
         problems += validate_partitioning(data["partitioning"])
     if "columns" in data:
         problems += ph.validate_columns(data["columns"])
+    if "area_columns" in data:
+        problems += validate_area_columns(data["area_columns"])
+    if "styles" in data:
+        problems += validate_styles(data["styles"])
     return problems
 
 

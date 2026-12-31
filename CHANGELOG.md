@@ -4,6 +4,18 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- `Dataset.select()` returns a `View` of a Data dataset (columns, edition,
+  partitions, zone), read by `View.read()`. A `Zone` can be an entity of a
+  dataset (`Catalog.zone()`).
+- `Catalog.export_geopackage()` writes views and tables already computed to a new
+  GeoPackage. Needs pyogrio, shapely and pyproj (`export` extra).
+- `metadata.yaml`: `styles`, the QGIS styles of a dataset (`Dataset.styles()`),
+  copied into the export; `area_columns`, the columns holding the code of a
+  geographic area. `check()` has a `styles` rule, and `columns` also reports the
+  area columns absent from the files.
+
 ## 1.1.1 (2026-12-29)
 
 - The conda package constrains pyproj (`>=3.7.1,<4`) when it is installed,

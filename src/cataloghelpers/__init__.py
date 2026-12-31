@@ -4,6 +4,7 @@ from .dataset import Dataset, is_edition_name
 from .manifest import SchemaChangeError, Snapshot
 from .metadata import MetadataError
 from .names import Category, NotFoundError
+from .view import View, Zone
 
 __all__ = [
     "RULES",
@@ -16,6 +17,8 @@ __all__ = [
     "NotFoundError",
     "SchemaChangeError",
     "Snapshot",
+    "View",
+    "Zone",
     "config_path",
     "is_edition_name",
 ]

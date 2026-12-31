@@ -12,6 +12,8 @@ dependencies = ["pyarrow>=24.0.0,<27", "pyyaml>=6.0.1,<7"]
 # extents in WGS 84 in the STAC files; same bounds as
 # [tool.pixi.package.run-constraints], checked by the CI
 geo = ["pyproj>=3.7.1,<4"]
+# export of layers to a GeoPackage
+export = ["pyogrio>=0.11.1,<0.14", "pyproj>=3.7.1,<4", "shapely>=2.1.1,<3"]
 
 [build-system]
 build-backend = "hatchling.build"
@@ -38,9 +40,11 @@ pyarrow = ">=24.0.0,<27"
 pyyaml = ">=6.0.1,<7"
 provenancehelpers = ">=0.2.0,<0.3"
 
-# the conda package does not install pyproj, but constrains its version
+# the conda package does not install them, but constrains their versions
 [tool.pixi.package.run-constraints]
+pyogrio = ">=0.11.1,<0.14"
 pyproj = ">=3.7.1,<4"
+shapely = ">=2.1.1,<3"
 
 [tool.pixi.dependencies]
 python = ">=3.11,<3.15"
@@ -49,9 +53,12 @@ pyyaml = ">=6.0.5,<7"
 provenancehelpers = { version = ">=0.2.0,<0.3", channel = "https://prefix.dev/urbandev" }
 pytest = ">=9.2.0,<10"
 ruff = ">=0.17.8,<0.18"
-# tests only: reading the STAC files, WGS 84 extents
+# tests only: reading the STAC files, WGS 84 extents, GeoPackage export
 pystac = ">=1.16.1,<2"
 pyproj = ">=3.8.0,<4"
+pyogrio = ">=0.13.0,<0.14"
+shapely = ">=2.2.0,<3"
+geopandas = ">=1.2.1,<2"
 
 [tool.pixi.pypi-dependencies]
 cataloghelpers = { path = ".", editable = true }
@@ -65,6 +72,9 @@ pyyaml = "6.0.1.*"
 provenancehelpers = { version = "0.2.0.*", channel = "https://prefix.dev/urbandev" }
 pytest = ">=9.2.0,<10"
 pyproj = "3.7.1.*"
+pyogrio = "0.11.1.*"
+shapely = "2.1.1.*"
+geopandas = ">=1.1.0,<2"
 pystac = ">=1.16.1,<2"
 
 [tool.pixi.feature.oldest.pypi-dependencies]

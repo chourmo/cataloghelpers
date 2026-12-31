@@ -34,6 +34,7 @@ PARTIAL_SUFFIXES = frozenset({".part", ".raw", ".tmp"})
 if TYPE_CHECKING:
     from .check import Issue
     from .manifest import Snapshot
+    from .view import View, Zone
 
 EDITION_PATTERN = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
 """Edition folder names: an ISO date, ``2026``, ``2026-09`` or ``2026-03-15``."""
@@ -283,6 +284,47 @@ class Dataset:
             result.append(p)
         return sorted(result)
 
+    def select(
+        self,
+        columns: list[str] | None = None,
+        *,
+        edition: str | None = None,
+        where: dict | None = None,
+        zone: "Zone | None" = None,
+        clip: bool = False,
+    ) -> "View":
+        """A view of a Data dataset: the part to read or to export.
+
+        ``roads.select(["name", "width"], zone=zone)``. Only the schemas of the
+        Parquet files are read, to check the arguments; ``view.read()`` or
+        ``Catalog.export_geopackage()`` reads the rows. For other conditions or
+        joins, use DuckDB or geopandas. None never filters, except for
+        ``edition``.
+
+        Args:
+            columns (list): Columns, in this order; all by default. The geometry
+                is always kept.
+            edition (str): Value of the ``edition`` partition; the most recent
+                one by default, so that editions are never mixed.
+            where (dict): Other partition values, as in ``files()``; a value of
+                None is ignored.
+            zone (Zone): Only this area, see ``Catalog.zone()``: the objects
+                touching it, or, for a table without geometry, the rows whose
+                ``area_columns`` (``metadata.yaml``) are in it. Needs shapely and
+                pyproj, as a dataset with a geometry.
+            clip (bool): Cuts the geometries at the edge of the zone. By default
+                they are kept whole: positions along a line (linear referencing)
+                would be wrong on a cut line.
+
+        Raises:
+            ValueError: If the dataset is not in Data or has no Parquet file, a
+                column or a partition doesn't exist, the files have different
+                columns, or the table cannot be limited to the zone.
+        """
+        from .view import select
+
+        return select(self, columns, edition=edition, where=where, zone=zone, clip=clip)
+
     def write_path(self, filename: str | PurePath, *, overwrite: bool = False) -> Path:
         """Returns the path where to write a file of the dataset.
 
@@ -513,6 +555,27 @@ class Dataset:
         if schema is None:
             raise ValueError(f"{self!r} has no Parquet file.")
         return columns_template([tuple(c) for c in schema], self.columns())
+
+    def styles(self) -> dict[str, dict]:
+        """The QGIS styles declared by the ``styles`` key of ``metadata.yaml``.
+
+        By name, a dict: ``path`` (Path of the ``.qml`` file, in the ``_styles``
+        folder), ``default`` (bool) and ``description``. The existence of the
+        files is checked by ``check()``.
+
+        Raises:
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        from .styles import STYLES_FOLDER
+
+        return {
+            name: {
+                "path": self.path / STYLES_FOLDER / style["file"],
+                "default": style.get("default", False),
+                "description": style.get("description", ""),
+            }
+            for name, style in ((self.metadata() or {}).get("styles") or {}).items()
+        }
 
     def collection(self) -> dict:
         """The STAC collection of the dataset (see ``stac.collection``)."""

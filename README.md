@@ -138,6 +138,61 @@ Data files describe how they were made with the provenance block of
 (`dataset.provenance()`) and adds it to the README and to the STAC collection
 (processing extension, `derived_from` links to the source datasets).
 
+## Views and export to QGIS
+
+A view is the part of a Data dataset to read or to export: columns, edition,
+partitions, zone. Nothing but the schemas is read before `read()` or the export.
+
+```python
+zone = cat.zone("Areas/Data/communes", "insee", "13055", margin=50)
+roads = cat.dataset("Roads/Data/network").select(["name", "width"], zone=zone)
+
+roads.read()  # a pyarrow Table; geopandas.GeoDataFrame.from_arrow(roads.read())
+cat.export_geopackage("lot.gpkg", {"roads": roads, "limits": limits})
+```
+
+- A zone is an entity of a dataset, a rectangle (`Zone.from_bounds`) or any
+  shapely geometry (`Zone`). The objects touching it are kept whole, or cut with
+  `clip=True`.
+- The most recent `edition` partition is read by default. For other conditions
+  and joins, use DuckDB or geopandas.
+- Only Data datasets are selected: a source is converted first.
+
+`export_geopackage()` writes views, and tables already computed (`limits`, a
+GeoDataFrame), to one new GeoPackage:
+
+- All the layers get the CRS of the first one. Nested columns (struct, list) are
+  written as JSON text.
+- An existing file is never replaced: it may have been edited in QGIS.
+- The datasets, their editions, columns and licenses are written in the
+  metadata of the file, in a `provenance` block.
+- **Access rights are not checked**: whoever exports makes sure that the data can
+  be given to the people who will receive the file, and selects the columns.
+
+A table without geometry is limited to the zone by its area codes, declared in
+`metadata.yaml` (levels `commune`, `department`, `epci`, `iris`; codes of the
+French official geographic code). A row is kept when one of its columns is in
+the zone; Marseille, Lyon and Paris include their districts.
+
+```yaml
+area_columns:
+  commune_left: {level: commune, vintage: 2026}
+  commune_right: {level: commune, vintage: 2026}
+```
+
+The QGIS styles of a dataset are `.qml` files in its `_styles` folder. They are
+copied into the GeoPackage, where QGIS finds them; `styles={"roads": "width"}`
+chooses another one than the default. `check()` reports a style that uses a
+column absent from the files.
+
+```yaml
+styles:
+  width: {file: width.qml, default: true, description: Width of the street}
+```
+
+Zones and exports need pyogrio, shapely and pyproj:
+`pixi add pyogrio shapely pyproj`, or `cataloghelpers[export]` with pip.
+
 ## Snapshots
 
 After writing the files of a dataset, a snapshot records them in an
