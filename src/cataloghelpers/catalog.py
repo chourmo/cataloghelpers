@@ -374,6 +374,23 @@ class Catalog:
                 continue  # no retention, no download configuration, invalid metadata
         return folders
 
+    def compact(self, theme: str | None = None, *, apply: bool = False) -> list[Path]:
+        """Zips the files of the Sources, with ``apply=True``.
+
+        See ``Dataset.compact()``. Single files, and datasets whose
+        ``metadata.yaml`` is invalid, are left as they are. Without ``apply``, only
+        returns the files that would be zipped.
+        """
+        files = []
+        for dataset in self.datasets(theme, Category.SOURCES):
+            if dataset.is_file:
+                continue
+            try:
+                files.extend(dataset.compact(apply=apply))
+            except MetadataError:
+                continue  # reported by check()
+        return files
+
     def savings(self, theme: str | None = None) -> list[dict]:
         """Where space could be saved, one row per dataset concerned.
 

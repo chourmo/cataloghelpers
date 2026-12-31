@@ -300,6 +300,39 @@ deletes, the Data files not in Parquet and the Parquet files not compressed
 with ZSTD, and the datasets derived from it: the bytes concerned, not the bytes
 saved.
 
+## Zipped sources
+
+Tutorial: [Maintaining the catalog](https://chourmo.github.io/cataloghelpers/tutorials/maintenance.html).
+
+A source is read once in a while, to be converted: it can stay zipped in the
+catalog. `compact()` replaces each file by its own archive, in the same folder:
+`trips.csv` becomes `trips.csv.zip`, and a shapefile becomes one `.shp.zip`.
+Editions do not change, so the download of the next ones goes on as before.
+
+```python
+dataset.compact()                             # the files that would be zipped
+dataset.compact(edition="2026-10", apply=True)
+cat.compact(apply=True)                       # all the Sources
+```
+
+Only the formats that are not compressed are zipped: CSV, TSV, JSON, GeoJSON,
+GML, KML, GeoPackage, SQLite, shapefile, MapInfo, DBF and text grids (`.asc`,
+`.xyz`). A file is deleted once its archive has been read again and compared to it.
+
+`unzipped()` gives the files to read, zipped or not, so the code that converts a
+source does not depend on `compact()`. It also looks into the archives downloaded
+as they are:
+
+```python
+with dataset.unzipped("*.csv", edition="2026-10") as files:
+    table = pyarrow.csv.read_csv(files[0])
+```
+
+The files are extracted to a temporary folder, deleted at the end of the block.
+`files("*.csv")` does not find a zipped file: use `files("*.csv.zip")`, which pandas
+and GDAL read as it is. A large GeoPackage is faster to read once extracted: keep
+unzipped one that is read every day.
+
 ## Default catalog
 
 `Catalog.default()` opens the catalog whose root is given by the
