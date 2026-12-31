@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.2.1 (2026-12-31)
 
 - The INSEE codes of foreign countries (`99138`) are accepted in the columns of
   communes: `write_snapshot()` doesn't say that they are unknown.
