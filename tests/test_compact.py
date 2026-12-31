@@ -117,9 +117,10 @@ def test_shapefile_is_one_archive(catalog):
         "A2.DBF",
     ]:
         ds.write_path(name).write_bytes(name.encode())
-    assert names(ds.compact(apply=True)) == ["A2.SHP", "a.shp", "b.dbf"]
-    assert tree(ds) == ["A2.SHP.zip", "a.qml", "a.shp.zip", "b.dbf.zip"]
-    with ds.unzipped("*.shp") as files:
+    # Windows orders and matches names without case
+    assert set(names(ds.compact(apply=True))) == {"A2.SHP", "a.shp", "b.dbf"}
+    assert set(tree(ds)) == {"A2.SHP.zip", "a.qml", "a.shp.zip", "b.dbf.zip"}
+    with ds.unzipped("a.shp") as files:
         assert names(files) == ["a.shp"]
         assert files[0].with_suffix(".dbf").read_bytes() == b"a.dbf"
 
@@ -208,7 +209,7 @@ def test_unzipped_downloaded_archives(catalog):
         assert [f.read_text() for f in files] == ["a.zip", "b.ZIP"]
     with ds.unzipped() as files:
         assert len(files) == 4
-    with ds.unzipped("*.zip") as files:  # the archives themselves
+    with ds.unzipped("a.zip") as files:  # the archive itself
         assert files == [ds.path / "a.zip"]
 
 
