@@ -120,7 +120,7 @@ columns:
 ```
 
 ```python
-roads.columns()  # {name: {description, unit, values, source_column}}
+roads.columns()  # {name: {description, unit, values, source_column...}}
 print(roads.columns_template())  # the columns key to paste and fill in
 ```
 
@@ -130,6 +130,48 @@ column, and lists the codes; the STAC collection gives the descriptions
 and the undocumented columns of a partly documented Data dataset (`columns`
 rule); a dataset without any documentation is not reported.
 
+## Identifiers
+
+Tutorial: [Columns of identifiers](https://chourmo.github.io/cataloghelpers/tutorials/identifiers.html).
+
+A column often identifies something described elsewhere: a commune, a building, an
+address. Its documentation gives the type, and the year (or date) of the codes. The
+column of the dataset that describes them, one row for each, has `defines`:
+
+```yaml
+columns:                    # of a table of trips
+  start: {description: Start, reference: commune_arrondissement, reference_edition: "2026"}
+---
+columns:                    # of the dataset of communes
+  code_commune: {description: INSEE code, defines: commune}
+```
+
+| Type | Identifier |
+|---|---|
+| `commune` | INSEE code; Paris, Lyon and Marseille are whole (13055) |
+| `commune_arrondissement` | INSEE code, with their municipal arrondissements (13201, never 13055) |
+| `commune_or_arrondissement` | both codings in the same column |
+| `department`, `region`, `epci`, `iris` | INSEE codes, SIREN of the EPCI |
+| `troncon_bdtopo`, `batiment_bdtopo` | cleabs of the BD TOPO, or its digits as an integer |
+| `batiment_rnb` | identifier of the RNB |
+| `voie_ban`, `adresse_ban` | street, and interoperability key of an address, in the BAN |
+
+Any other name is accepted once a dataset defines it (`defines: tree`).
+
+`write_snapshot()` reads these columns and checks them:
+
+- an identifier with a wrong format, or Paris, Lyon and Marseille coded otherwise
+  than declared, is refused (`ReferenceCheckError`), as are a null and a repeated
+  value where a type is defined; `allow_invalid_references=True` accepts them;
+- identifiers absent from the Data datasets that define their type, in the edition
+  of the same year or else the most recent one, give a warning: they may be older, or
+  outside the area of these datasets.
+
+The result is kept in the manifest (`snapshot.references`). `check()` doesn't read
+the values again: its `references` rule reports an unknown type, a column not
+checked by the last snapshot, and invalid values that were accepted. The fields of
+nested columns cannot be declared yet.
+
 ## Provenance
 
 Data files describe how they were made with the provenance block of
@@ -137,6 +179,72 @@ Data files describe how they were made with the provenance block of
 `provenance` key of their Parquet metadata. cataloghelpers reads it
 (`dataset.provenance()`) and adds it to the README and to the STAC collection
 (processing extension, `derived_from` links to the source datasets).
+
+## Views and export to QGIS
+
+Tutorial: [Views, zones and export to QGIS](https://chourmo.github.io/cataloghelpers/tutorials/views.html).
+
+A view is the part of a Data dataset to read or to export: columns, edition,
+partitions, zone. Nothing but the schemas is read before `read()` or the export.
+
+```python
+zone = cat.zone("Areas/Data/communes", "code_commune", "13055", margin=50, crs=2154)
+roads = cat.dataset("Roads/Data/network").select(["name", "width"], zone=zone)
+
+roads.read()  # a pyarrow Table; geopandas.GeoDataFrame.from_arrow(roads.read())
+cat.export_geopackage("lot.gpkg", {"roads": roads, "limits": limits})
+```
+
+- A zone is an entity of a dataset, a rectangle (`Zone.from_bounds`) or any
+  shapely geometry (`Zone`). The objects touching it are kept whole, or cut with
+  `clip=True`.
+- The most recent `edition` partition is read by default. For other conditions
+  and joins, use DuckDB or geopandas.
+- Only Data datasets are selected: a source is converted first.
+
+`export_geopackage()` writes views, and tables already computed (`limits`, a
+GeoDataFrame), to one new GeoPackage:
+
+- All the layers get the CRS of the first one. Nested columns (struct, list) are
+  written as JSON text, without their geometries.
+- An existing file is never replaced: it may have been edited in QGIS.
+- The datasets, their editions, columns and licenses are written in the
+  metadata of the file, in a `provenance` block.
+- **Access rights are not checked**: whoever exports makes sure that the data can
+  be given to the people who will receive the file, and selects the columns.
+
+A table without geometry is limited to the zone by its columns of area codes (the
+types `commune…`, `department`, `region`, `epci` and `iris` of the
+[identifiers](#identifiers)). A row is kept when one of its columns is in the zone.
+
+- A zone of the commune of Paris, Lyon or Marseille includes its arrondissements.
+- A dataset of communes that also has the codes of their EPCI, department and region
+  gives zones for all of them: the zone of an EPCI limits any table with a commune
+  column, `cat.zone("Areas/Data/communes", "code_epci", "200054807")`.
+- A warning tells when the codes are not of the same year as those of the zone, as
+  communes merge.
+
+To keep few files, details can be nested in a column (a list of structs), such as
+the arrondissements in the dataset of communes. `explode` gives one row per
+element, and leaves the other rows as they are:
+
+```python
+communes.select(explode="arrondissements")  # 13201... instead of 13055
+cat.zone(communes, "code_commune", "13203", explode="arrondissements")
+```
+
+The QGIS styles of a dataset are `.qml` files in its `_styles` folder. They are
+copied into the GeoPackage, where QGIS finds them; `styles={"roads": "width"}`
+chooses another one than the default. `check()` reports a style that uses a
+column absent from the files.
+
+```yaml
+styles:
+  width: {file: width.qml, default: true, description: Width of the street}
+```
+
+Zones and exports need pyogrio, shapely and pyproj:
+`pixi add pyogrio shapely pyproj`, or `cataloghelpers[export]` with pip.
 
 ## Snapshots
 
@@ -150,7 +258,7 @@ network.latest_snapshot("edition-2026")
 ```
 
 A column removed or retyped since the last snapshot is refused unless
-`allow_schema_change=True`.
+`allow_schema_change=True`, and so are wrong [identifiers](#identifiers).
 
 ## Retention and space
 

@@ -169,6 +169,9 @@ trips.write_snapshot()
 trips.latest_snapshot("survey-2026").number  # 1
 ```
 
+A snapshot also checks the values of the columns declared as identifiers: see
+[Columns of identifiers](identifiers.md).
+
 The schema of a snapshot is read from the first Parquet file; `check()` reports
 the files whose schema differs from it (`schema` rule).
 

@@ -77,6 +77,16 @@ class Snapshot:
         return sum(f["size"] for f in self.files)
 
     @property
+    def references(self) -> list[dict]:
+        """The check of the columns of identifiers, one dict per column.
+
+        ``column``, ``type``, ``defines``, ``edition``, the number of distinct
+        ``values``, ``invalid`` and ``unknown`` ones with some examples, and the
+        ``datasets`` where they were looked for.
+        """
+        return self.data.get("references", [])
+
+    @property
     def rows(self) -> int | None:
         """Total row count of the Parquet files, None if there is none."""
         rows = [f["rows"] for f in self.files if "rows" in f]

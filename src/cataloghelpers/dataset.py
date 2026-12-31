@@ -34,6 +34,7 @@ PARTIAL_SUFFIXES = frozenset({".part", ".raw", ".tmp"})
 if TYPE_CHECKING:
     from .check import Issue
     from .manifest import Snapshot
+    from .view import View, Zone
 
 EDITION_PATTERN = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
 """Edition folder names: an ISO date, ``2026``, ``2026-09`` or ``2026-03-15``."""
@@ -283,6 +284,62 @@ class Dataset:
             result.append(p)
         return sorted(result)
 
+    def select(
+        self,
+        columns: list[str] | None = None,
+        *,
+        edition: str | None = None,
+        where: dict | None = None,
+        zone: "Zone | None" = None,
+        clip: bool = False,
+        explode: str | None = None,
+    ) -> "View":
+        """A view of a Data dataset: the part to read or to export.
+
+        ``roads.select(["name", "width"], zone=zone)``. Only the schemas of the
+        Parquet files are read, to check the arguments; ``view.read()`` or
+        ``Catalog.export_geopackage()`` reads the rows. For other conditions or
+        joins, use DuckDB or geopandas. None never filters, except for
+        ``edition``.
+
+        Args:
+            columns (list): Columns, in this order; all by default. The geometry
+                is always kept.
+            edition (str): Value of the ``edition`` partition; the most recent
+                one by default, so that editions are never mixed.
+            where (dict): Other partition values, as in ``files()``; a value of
+                None is ignored.
+            zone (Zone): Only this area, see ``Catalog.zone()``: the objects
+                touching it, or, for a table without geometry, the rows whose
+                columns of area codes (``reference`` in their documentation) are
+                in it. Needs shapely and pyproj, as a dataset with a geometry.
+            clip (bool): Cuts the geometries at the edge of the zone. By default
+                they are kept whole: positions along a line (linear referencing)
+                would be wrong on a cut line.
+            explode (str): A nested column (list of structs): one row per element,
+                whose fields, geometry included, replace the columns of the same
+                name, kept as ``parent_<name>``. A row without element stays as
+                it is: ``communes.select(explode="arrondissements")`` has the
+                arrondissements of Paris, Lyon and Marseille, and the other
+                communes.
+
+        Raises:
+            ValueError: If the dataset is not in Data or has no Parquet file, a
+                column or a partition doesn't exist, the files have different
+                columns, or the table cannot be limited to the zone.
+        """
+        from .view import select
+
+        return select(
+            self,
+            columns,
+            edition=edition,
+            where=where,
+            zone=zone,
+            clip=clip,
+            explode=explode,
+        )
+
     def write_path(self, filename: str | PurePath, *, overwrite: bool = False) -> Path:
         """Returns the path where to write a file of the dataset.
 
@@ -514,6 +571,27 @@ class Dataset:
             raise ValueError(f"{self!r} has no Parquet file.")
         return columns_template([tuple(c) for c in schema], self.columns())
 
+    def styles(self) -> dict[str, dict]:
+        """The QGIS styles declared by the ``styles`` key of ``metadata.yaml``.
+
+        By name, a dict: ``path`` (Path of the ``.qml`` file, in the ``_styles``
+        folder), ``default`` (bool) and ``description``. The existence of the
+        files is checked by ``check()``.
+
+        Raises:
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        from .styles import STYLES_FOLDER
+
+        return {
+            name: {
+                "path": self.path / STYLES_FOLDER / style["file"],
+                "default": style.get("default", False),
+                "description": style.get("description", ""),
+            }
+            for name, style in ((self.metadata() or {}).get("styles") or {}).items()
+        }
+
     def collection(self) -> dict:
         """The STAC collection of the dataset (see ``stac.collection``)."""
         from .stac import collection
@@ -625,11 +703,19 @@ class Dataset:
         *,
         checksum: bool = False,
         allow_schema_change: bool = False,
+        allow_invalid_references: bool = False,
     ) -> "Snapshot":
         """Writes a manifest of the current files of the dataset.
 
         Call it after writing the files. The manifest is a new file in
         ``_manifest``; existing manifests are never modified.
+
+        The values of the columns of identifiers (``reference`` and ``defines`` in
+        their documentation) are read and checked: their format, their coding of
+        Paris, Lyon and Marseille, and for a column that defines a type, no null and
+        no repeated value in an edition. A warning tells the identifiers absent from
+        the Data datasets that define their type. The result is written in the
+        manifest, ``references``.
 
         Args:
             tags: Tags of the snapshot (``"edition-2026"``…); ``latest`` is
@@ -637,11 +723,16 @@ class Dataset:
             checksum: Adds the SHA-256 of each file (reads every file).
             allow_schema_change: Accepts removed columns and changed types,
                 compared with the last snapshot (added columns always are).
+            allow_invalid_references: Accepts identifiers that are not those
+                declared; ``check()`` still reports them.
 
         Raises:
             ValueError: If the dataset is a single file, or a tag is invalid.
             SchemaChangeError: If columns were removed or retyped and
                 ``allow_schema_change`` is False.
+            ReferenceCheckError: If identifiers are not those declared and
+                ``allow_invalid_references`` is False.
+            MetadataError: If ``metadata.yaml`` is invalid.
         """
         from .manifest import (
             MANIFEST_NAME,
@@ -653,6 +744,12 @@ class Dataset:
             new_manifest_path,
             read_snapshot,
             schema_changes,
+        )
+        from .references import (
+            ReferenceCheckError,
+            reference_problems,
+            verify,
+            warn_unknown,
         )
         from .stac import parquet_info
 
@@ -677,6 +774,12 @@ class Dataset:
             schema_version = previous.schema_version + 1
         else:
             schema_version = previous.schema_version
+
+        checked = verify(self, {f: {n for n, _ in i.columns} for f, i in infos.items()})
+        problems = [p for entry in checked for p in reference_problems(entry)]
+        if problems and not allow_invalid_references:
+            raise ReferenceCheckError(problems)
+        warn_unknown(checked)
 
         entries = []
         for f in files:
@@ -705,6 +808,8 @@ class Dataset:
         }
         if previous is not None and any(changes.values()):
             data["schema_changes"] = changes
+        if checked:
+            data["references"] = checked
         data["files"] = entries
 
         path = new_manifest_path(self.path, number)

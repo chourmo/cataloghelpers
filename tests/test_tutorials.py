@@ -16,11 +16,14 @@ PAGES = sorted(p for p in TUTORIALS.glob("*.md") if p.name != "index.md")
 
 
 def test_pages_found():
-    assert len(PAGES) == 4
+    assert len(PAGES) == 6
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.stem)
 def test_tutorial(page, tmp_path, monkeypatch, capsys):
+    if page.stem == "views":
+        for name in ("geopandas", "pyogrio", "shapely", "pyproj"):
+            pytest.importorskip(name)
     monkeypatch.chdir(tmp_path)
     blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
     assert blocks

@@ -4,6 +4,29 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 1.2.0 (2026-12-31)
+
+- `Dataset.select()` returns a `View` of a Data dataset (columns, edition,
+  partitions, zone), read by `View.read()`. A `Zone` can be an entity of a
+  dataset (`Catalog.zone()`): a commune, an EPCI, a department, a region.
+- `explode` gives one row per element of a nested column, such as the municipal
+  arrondissements of a commune.
+- `Catalog.export_geopackage()` writes views and tables already computed to a new
+  GeoPackage. Needs pyogrio, shapely and pyproj (`export` extra).
+- `metadata.yaml`: `styles`, the QGIS styles of a dataset (`Dataset.styles()`),
+  copied into the export, and checked by the `styles` rule of `check()`.
+- Columns of identifiers: `reference`, `reference_edition` and `defines` in the
+  documentation of a column give the type of its codes (commune, with or without
+  arrondissements, IRIS, BD TOPO, BAN, RNB, or a type defined by a dataset; see
+  `REFERENCE_TYPES`). They limit a table without geometry to a zone.
+- `write_snapshot()` checks the values of these columns, and refuses those that are
+  not of the declared type (`allow_invalid_references=True` accepts them). The
+  result is in the manifest (`Snapshot.references`); `check()` has a `references`
+  rule.
+- Needs provenancehelpers 0.3.
+- Documentation: two tutorials, on the columns of identifiers and on the views, zones
+  and export to QGIS.
+
 ## 1.1.1 (2026-12-29)
 
 - The conda package constrains pyproj (`>=3.7.1,<4`) when it is installed,

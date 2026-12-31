@@ -20,6 +20,8 @@ from .metadata import (
 )
 from .names import CATALOG_FILES, Category, is_visible
 from .partitioning import file_problems, partitioning
+from .references import REFERENCE_TYPES, Definitions, reference_problems, references
+from .styles import missing_columns
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
 """File formats allowed in Data: (Geo)Parquet, and COG for rasters (the COG
@@ -78,6 +80,10 @@ RULES = {
     "the values of the files",
     "columns": "documented column absent from the files, or columns without "
     "documentation in a partly documented dataset",
+    "references": "column of identifiers of an unknown type, not checked by a "
+    "snapshot, or whose values are not those declared",
+    "styles": "declared QGIS style without file, or using a column absent from the "
+    "files",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -109,6 +115,7 @@ def check_datasets(
 ) -> list[Issue]:
     """Checks the datasets of a category folder."""
     issues = []
+    definitions = Definitions(root)
 
     def add(p: Path, rule: str, message: str) -> None:
         relative = p.relative_to(root).as_posix()
@@ -133,6 +140,8 @@ def check_datasets(
                 add(p, "empty", "The dataset has no files.")
             data = _check_metadata(root, dataset, add)
             _check_snapshots(dataset, add)
+            _check_styles(dataset, data, files, add)
+            _check_references(dataset, files, definitions, add)
             if category is Category.SOURCES:
                 for folder in dataset._subfolders():
                     if not is_edition_name(folder.name):
@@ -315,6 +324,77 @@ def _check_columns(dataset: Dataset, data: dict | None, files: list[Path], add):
             "columns",
             f"Columns without documentation: {', '.join(missing)}.",
         )
+
+
+def _check_references(
+    dataset: Dataset, files: list[Path], definitions: Definitions, add
+) -> None:
+    """The types of the columns of identifiers are known, and the last snapshot has
+    checked their values: they are not read again here."""
+    if not any(f.suffix.lower() == ".parquet" for f in files):
+        return
+    try:
+        names = {n for n, _ in dataset.schema() or []}
+        declared = references(dataset.columns())
+        latest = dataset.latest_snapshot()
+    except Exception:  # noqa: BLE001 - invalid files are reported elsewhere
+        return
+    checked = {r["column"]: r for r in latest.references} if latest else {}
+    unchecked = []
+    for name, reference in declared.items():
+        if name not in names:
+            continue
+        type_ = reference.type
+        if type_ not in REFERENCE_TYPES and type_ not in definitions:
+            add(
+                dataset.path,
+                "references",
+                f"'{name}': unknown type '{type_}', defined by no dataset.",
+            )
+        entry = checked.get(name, {})
+        now = (type_, reference.defines, reference.edition)
+        if now != (entry.get("type"), entry.get("defines"), entry.get("edition")):
+            unchecked.append(name)
+            continue
+        for problem in reference_problems(entry):
+            add(dataset.path, "references", f"{problem}.")
+    if unchecked:
+        add(
+            dataset.path,
+            "references",
+            f"Identifiers not checked: {', '.join(unchecked)}; use write_snapshot().",
+        )
+
+
+def _check_styles(dataset: Dataset, data: dict | None, files: list[Path], add):
+    """The styles of ``metadata.yaml`` exist, and the columns that they use are
+    in the first Parquet file."""
+    from .stac import parquet_info
+
+    if not (data or {}).get("styles"):
+        return
+    parquet = [f for f in files if f.suffix.lower() == ".parquet"]
+    try:
+        names = [n for n, _ in parquet_info(min(parquet)).columns] if parquet else None
+    except Exception:  # noqa: BLE001 - unreadable files are reported elsewhere
+        names = None
+    for name, style in dataset.styles().items():
+        path = style["path"]
+        if not path.is_file():
+            add(dataset.metadata_path, "styles", f"Style '{name}' has no file.")
+            continue
+        try:
+            missing = missing_columns(path, names) if names is not None else []
+        except ValueError as e:
+            add(path, "styles", str(e) + ".")
+            continue
+        if missing:
+            add(
+                path,
+                "styles",
+                f"Style '{name}' uses columns absent from the files: "
+                f"{', '.join(missing)}.",
+            )
 
 
 def _check_metadata(root: Path, dataset: Dataset, add) -> dict | None:
