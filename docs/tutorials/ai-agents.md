@@ -81,6 +81,11 @@ Data catalog conventions (cataloghelpers):
 - Every dataset folder has a metadata.yaml (write_metadata_template());
   a Data dataset lists derived_from and documents its columns
   (columns_template() gives the key to fill in).
+- A column of codes says what they are: reference and reference_edition, or
+  defines in the dataset that describes them (types: REFERENCE_TYPES). Never
+  use allow_invalid_references=True without asking: correct the declaration.
+- Read a part of a dataset with Dataset.select() and Catalog.zone(); never
+  replace a GeoPackage, it may have been edited in QGIS.
 - Complex processing goes in a library; the notebook gives it the paths
   (Dataset.write_path(), partition_path()).
 - Files written by code carry a provenance block (provenancehelpers).
@@ -109,10 +114,12 @@ print(prices.columns_template())
 text = prices.metadata_path.read_text(encoding="utf-8")
 text = text[: text.index("columns:")] + (
     "columns:\n"
-    "  commune: {description: INSEE code of the commune}\n"
+    "  commune: {description: INSEE code, reference: commune, reference_edition: '2025'}\n"
     "  price_m2: {description: Median price, unit: EUR/m2}\n"
 )
 prices.metadata_path.write_text(text, encoding="utf-8")
+[issue.message for issue in prices.check()]  # the codes are not checked yet
+prices.write_snapshot()  # checks them
 assert prices.check() == []
 ```
 

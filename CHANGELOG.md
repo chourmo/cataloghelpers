@@ -24,6 +24,8 @@ are marked **breaking**.
   result is in the manifest (`Snapshot.references`); `check()` has a `references`
   rule.
 - Needs provenancehelpers 0.3.
+- Documentation: two tutorials, on the columns of identifiers and on the views, zones
+  and export to QGIS.
 
 ## 1.1.1 (2026-12-29)
 

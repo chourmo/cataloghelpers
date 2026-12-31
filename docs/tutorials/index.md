@@ -9,6 +9,10 @@ written (it is tested with the package).
 - [A dataset produced by a library](complex-dataset.md): a partitioned dataset
   written by a library that documents its files (provenance, columns),
   declared partitioning, snapshots and schema changes, reading with pyarrow.
+- [Columns of identifiers](identifiers.md): communes, arrondissements, buildings,
+  addresses; declaring what a code is, and checking it at each snapshot.
+- [Views, zones and export to QGIS](views.md): reading a part of a dataset for a
+  commune or an EPCI, nested arrondissements, styles, GeoPackage.
 - [Maintaining the catalog](maintenance.md): inventory, checks, purge of old
   editions, space savings, READMEs and STAC.
 - [Usage by an AI agent](ai-agents.md): an index of the catalog, conventions
@@ -28,6 +32,8 @@ and the [conversion to Parquet](https://chourmo.github.io/urbandata-fr/#conversi
 
 simple-dataset
 complex-dataset
+identifiers
+views
 maintenance
 ai-agents
 ```

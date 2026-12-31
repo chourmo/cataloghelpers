@@ -132,6 +132,8 @@ rule); a dataset without any documentation is not reported.
 
 ## Identifiers
 
+Tutorial: [Columns of identifiers](https://chourmo.github.io/cataloghelpers/tutorials/identifiers.html).
+
 A column often identifies something described elsewhere: a commune, a building, an
 address. Its documentation gives the type, and the year (or date) of the codes. The
 column of the dataset that describes them, one row for each, has `defines`:
@@ -179,6 +181,8 @@ Data files describe how they were made with the provenance block of
 (processing extension, `derived_from` links to the source datasets).
 
 ## Views and export to QGIS
+
+Tutorial: [Views, zones and export to QGIS](https://chourmo.github.io/cataloghelpers/tutorials/views.html).
 
 A view is the part of a Data dataset to read or to export: columns, edition,
 partitions, zone. Nothing but the schemas is read before `read()` or the export.

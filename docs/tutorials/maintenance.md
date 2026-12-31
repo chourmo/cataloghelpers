@@ -81,6 +81,10 @@ derived_from: [Roads/Sources/network]
 assert catalog.check() == []
 ```
 
+The values of the [columns of identifiers](identifiers.md) are an exception to this
+rule only when a snapshot is written: `check()` then reads its result (`references`
+rule).
+
 ## Purge old editions
 
 A Sources dataset that can be downloaded again does not need to keep all its
