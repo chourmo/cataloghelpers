@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.3.0 (2026-12-31)
 
 - `Dataset.compact()` and `Catalog.compact()` zip the files of the Sources, one
   archive per file (`trips.csv.zip`), without changing the editions. Nothing is
