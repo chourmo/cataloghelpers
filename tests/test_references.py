@@ -58,7 +58,7 @@ def problems(dataset):
 @pytest.mark.parametrize(
     ("type_", "valid", "invalid"),
     [
-        ("commune", ["13055", "2A004", "97101"], ["1001", "13201", "13055 "]),
+        ("commune", ["13055", "2A004", "97101", "99138"], ["1001", "13201", "13055 "]),
         ("commune_arrondissement", ["13201", "13001"], ["13055", "75056"]),
         ("commune_or_arrondissement", ["13201", "13055"], ["marseille"]),
         ("department", ["13", "2B", "974"], ["1", "20A", "131"]),
@@ -134,6 +134,16 @@ def test_arrondissements_of_the_communes(catalog, communes):
     with pytest.raises(ReferenceCheckError, match=hint):
         write(catalog, "a", ["13201"], "reference: commune").write_snapshot()
     assert [len(c) for c in ARRONDISSEMENTS.values()] == [16, 9, 20]
+
+
+def test_foreign_countries(catalog, communes):
+    """Their codes are not communes: accepted, and not said to be unknown."""
+    for type_ in ("commune", "commune_arrondissement", "commune_or_arrondissement"):
+        dataset = write(catalog, "a", ["99138", "13001"], f"reference: {type_}")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            (entry,) = dataset.write_snapshot().references
+        assert (entry["values"], entry["invalid"], entry["unknown"]) == (2, 0, 0)
 
 
 def test_definitions(catalog, communes):
