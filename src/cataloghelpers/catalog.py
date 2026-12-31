@@ -411,24 +411,32 @@ class Catalog:
         *,
         level: str | None = None,
         margin: float = 0,
+        crs=None,
         edition: str | None = None,
         where: dict | None = None,
+        explode: str | None = None,
     ) -> Zone:
         """The zone of an entity of a Data dataset, for ``Dataset.select()``.
 
         ``catalog.zone("Areas/Data/communes", "insee", "13055", margin=100)``.
         Needs shapely and pyproj.
 
+        The columns of area codes of the dataset (``reference`` or ``defines`` in
+        their documentation) give the codes of the zone: with
+        ``catalog.zone("Areas/Data/communes", "code_epci", "200054807")``, a table
+        with a commune column is limited to the communes of this EPCI.
+
         Args:
             dataset (str or Dataset): A dataset with a geometry, or its reference.
             column (str): The column identifying the entities.
             value: The value of the entity, or a list of values.
-            level (str): Level of the values when they are area codes: commune,
-                department, epci or iris; read from the ``area_columns`` of the
-                dataset by default. Codes are needed to limit the tables without
-                geometry.
-            margin (float): Margin around the entity, in meters.
-            edition, where: See ``Dataset.select()``.
+            level (str): Level of the values when they are area codes and the column
+                is not declared as such in its documentation: commune, department,
+                region, epci or iris.
+            margin (float): Margin around the entity, in the unit of ``crs``.
+            crs: CRS of the zone, that of the dataset by default; projected, as
+                2154, to give a margin in meters to a dataset in degrees.
+            edition, where, explode: See ``Dataset.select()``.
 
         Raises:
             ValueError: If a value is not in the column, or the dataset has no
@@ -444,8 +452,10 @@ class Catalog:
             value,
             level=level,
             margin=margin,
+            crs=crs,
             edition=edition,
             where=where,
+            explode=explode,
         )
 
     def export_geopackage(

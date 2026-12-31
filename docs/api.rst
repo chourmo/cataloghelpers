@@ -43,6 +43,15 @@ Snapshots
 .. autoclass:: Snapshot
    :members:
 
+Identifiers
+-----------
+
+``REFERENCE_TYPES`` maps the types of identifiers whose format is checked to
+their :class:`~cataloghelpers.references.ReferenceType`; any other type is known when
+a dataset defines it.
+
+.. autoclass:: cataloghelpers.references.ReferenceType
+
 Checks
 ------
 
@@ -94,6 +103,8 @@ to their description:
      - declared partitioning absent from the folders or not matching the values of the files
    * - ``columns``
      - documented column absent from the files, or columns without documentation in a partly documented dataset
+   * - ``references``
+     - column of identifiers of an unknown type, not checked by a snapshot, or whose values are not those declared
    * - ``styles``
      - declared QGIS style without file, or using a column absent from the files
 
@@ -105,3 +116,5 @@ Errors
 .. autoexception:: MetadataError
 
 .. autoexception:: SchemaChangeError
+
+.. autoexception:: ReferenceCheckError

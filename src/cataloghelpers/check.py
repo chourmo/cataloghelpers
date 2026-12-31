@@ -7,7 +7,6 @@ import provenancehelpers as ph
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .areas import area_columns
 from .dataset import Dataset, is_edition_name, parse_partition
 from .metadata import (
     MetadataError,
@@ -21,6 +20,7 @@ from .metadata import (
 )
 from .names import CATALOG_FILES, Category, is_visible
 from .partitioning import file_problems, partitioning
+from .references import REFERENCE_TYPES, Definitions, reference_problems, references
 from .styles import missing_columns
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
@@ -80,6 +80,8 @@ RULES = {
     "the values of the files",
     "columns": "documented column absent from the files, or columns without "
     "documentation in a partly documented dataset",
+    "references": "column of identifiers of an unknown type, not checked by a "
+    "snapshot, or whose values are not those declared",
     "styles": "declared QGIS style without file, or using a column absent from the "
     "files",
 }
@@ -113,6 +115,7 @@ def check_datasets(
 ) -> list[Issue]:
     """Checks the datasets of a category folder."""
     issues = []
+    definitions = Definitions(root)
 
     def add(p: Path, rule: str, message: str) -> None:
         relative = p.relative_to(root).as_posix()
@@ -138,6 +141,7 @@ def check_datasets(
             data = _check_metadata(root, dataset, add)
             _check_snapshots(dataset, add)
             _check_styles(dataset, data, files, add)
+            _check_references(dataset, files, definitions, add)
             if category is Category.SOURCES:
                 for folder in dataset._subfolders():
                     if not is_edition_name(folder.name):
@@ -312,13 +316,6 @@ def _check_columns(dataset: Dataset, data: dict | None, files: list[Path], add):
                 "columns",
                 f"Documented column '{name}' is not in the files.",
             )
-    for name in area_columns(data):
-        if name not in names:
-            add(
-                dataset.metadata_path,
-                "columns",
-                f"Area column '{name}' is not in the files.",
-            )
     documented = merge_columns(names, info.documented, declared)
     missing = [name for name in names if name not in documented]
     if missing and len(missing) < len(names):
@@ -326,6 +323,46 @@ def _check_columns(dataset: Dataset, data: dict | None, files: list[Path], add):
             dataset.path,
             "columns",
             f"Columns without documentation: {', '.join(missing)}.",
+        )
+
+
+def _check_references(
+    dataset: Dataset, files: list[Path], definitions: Definitions, add
+) -> None:
+    """The types of the columns of identifiers are known, and the last snapshot has
+    checked their values: they are not read again here."""
+    if not any(f.suffix.lower() == ".parquet" for f in files):
+        return
+    try:
+        names = {n for n, _ in dataset.schema() or []}
+        declared = references(dataset.columns())
+        latest = dataset.latest_snapshot()
+    except Exception:  # noqa: BLE001 - invalid files are reported elsewhere
+        return
+    checked = {r["column"]: r for r in latest.references} if latest else {}
+    unchecked = []
+    for name, reference in declared.items():
+        if name not in names:
+            continue
+        type_ = reference.type
+        if type_ not in REFERENCE_TYPES and type_ not in definitions:
+            add(
+                dataset.path,
+                "references",
+                f"'{name}': unknown type '{type_}', defined by no dataset.",
+            )
+        entry = checked.get(name, {})
+        now = (type_, reference.defines, reference.edition)
+        if now != (entry.get("type"), entry.get("defines"), entry.get("edition")):
+            unchecked.append(name)
+            continue
+        for problem in reference_problems(entry):
+            add(dataset.path, "references", f"{problem}.")
+    if unchecked:
+        add(
+            dataset.path,
+            "references",
+            f"Identifiers not checked: {', '.join(unchecked)}; use write_snapshot().",
         )
 
 

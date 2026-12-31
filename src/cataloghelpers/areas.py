@@ -1,94 +1,108 @@
-"""Columns of a dataset holding the code of a geographic area.
+"""Limiting a table without geometry to a zone, by its columns of area codes.
 
-The ``area_columns`` key of ``metadata.yaml`` declares them, by column name:
-
-    area_columns:
-      commune_gauche: {level: commune, vintage: 2026}
-      commune_droite: {level: commune, vintage: 2026}
-
-The same code has another name in each dataset: it is declared, never guessed.
-Codes are those of the French official geographic code (COG); ``vintage`` is its
-year.
+These columns are the references to communes, departments, regions, EPCI and IRIS
+in the documentation of the columns (see ``references.py``): the same code has
+another name in each dataset, it is declared and never guessed.
 """
 
-LEVELS = {"commune": 5, "department": 2, "epci": 9, "iris": 9}
-"""Levels of an area column, and the length of their codes (3 for the overseas
+import warnings
+
+from .references import ARRONDISSEMENTS, REFERENCE_TYPES, references
+
+LEVELS = {t.level: t.width for t in REFERENCE_TYPES.values() if t.level}
+"""Levels of the zones, and the length of their codes (3 for the overseas
 departments)."""
 
-DISTRICTS = {
-    "13055": tuple(str(c) for c in range(13201, 13217)),
-    "69123": tuple(str(c) for c in range(69381, 69390)),
-    "75056": tuple(str(c) for c in range(75101, 75121)),
-}
-"""Municipal districts (arrondissements) of Marseille, Lyon and Paris: datasets
-use the code of the commune, of its districts, or both."""
+_CHILDREN = {c for codes in ARRONDISSEMENTS.values() for c in codes}
 
 
-def validate_area_columns(value) -> list[str]:
-    """Returns the problems of an ``area_columns`` metadata value."""
-    message = (
-        f"'area_columns' must map columns to {{level: {'|'.join(LEVELS)}, "
-        "vintage: year}"
-    )
-    if not isinstance(value, dict) or not value:
-        return [message]
-    problems = []
-    for name, spec in value.items():
-        if (
-            not isinstance(name, str)
-            or not isinstance(spec, dict)
-            or not set(spec) <= {"level", "vintage"}
-            or spec.get("level") not in LEVELS
-        ):
-            problems.append(f"{message} ('{name}')")
-        elif "vintage" in spec and type(spec["vintage"]) is not int:
-            problems.append(f"'area_columns' '{name}': vintage must be a year")
-    return problems
+def area_columns(columns: dict[str, dict]) -> dict[str, dict]:
+    """The columns of area codes, from the documentation of the columns.
+
+    Returns ``{column: {type, level, year}}``; the year is None if not declared.
+    """
+    return {
+        name: {"type": r.type, "level": known.level, "year": r.year}
+        for name, r in references(columns).items()
+        if (known := REFERENCE_TYPES.get(r.type)) is not None and known.level
+    }
 
 
-def area_columns(data: dict | None) -> dict[str, str]:
-    """Returns ``{column: level}`` from a valid metadata dict."""
-    return {k: v["level"] for k, v in ((data or {}).get("area_columns") or {}).items()}
+def with_arrondissements(codes) -> tuple[str, ...]:
+    """Commune codes, and those of the arrondissements of the communes given."""
+    result = [c for code in codes for c in (code, *ARRONDISSEMENTS.get(code, ()))]
+    return tuple(dict.fromkeys(result))
 
 
-def with_districts(level: str, codes) -> tuple[str, ...]:
-    """The codes, and those of the districts of the communes that have some."""
-    if level != "commune":
-        return tuple(codes)
-    return tuple(dict.fromkeys(c for code in codes for c in (code, *_districts(code))))
-
-
-def _districts(code: str) -> tuple[str, ...]:
-    return DISTRICTS.get(code, ())
-
-
-def area_filter(columns: dict[str, str], level: str, codes):
+def area_filter(
+    columns: dict[str, dict], codes: dict[str, tuple], year=None, *, warn: bool = True
+):
     """A pyarrow expression keeping the rows of some areas, None if the columns
     cannot tell.
 
     A row is kept when one of its columns is in the areas. A commune or IRIS
-    column is compared with communes and departments by the start of its code.
+    column is also compared with communes and departments by the start of its code.
+
+    Args:
+        columns: See ``area_columns()``.
+        codes: Codes of the areas by level: the same areas at each level.
+        year: Year of the codes of the areas.
+        warn: Warns when some rows may be missing.
     """
+    result = None
+    for name, spec in columns.items():
+        keep = _column_filter(name, spec, codes, warn)
+        if keep is None:
+            continue
+        if warn and year is not None and spec["year"] not in (None, year):
+            warnings.warn(
+                f"'{name}' has the codes of {spec['year']}, the zone those of "
+                f"{year}: the rows of the communes merged or split between these "
+                "years may be missing.",
+                stacklevel=2,
+            )
+        result = keep if result is None else result | keep
+    return result
+
+
+def _column_filter(name: str, spec: dict, codes: dict[str, tuple], warn: bool):
     import pyarrow as pa
     import pyarrow.compute as pc
 
-    codes = with_districts(level, codes)
-    finer = {
-        "department": ("department", "commune", "iris"),
-        "commune": ("commune", "iris"),
-    }.get(level, (level,))
-    result = None
-    for name, column_level in columns.items():
-        if column_level not in finer:
-            continue
-        text = pc.utf8_lpad(
-            pc.field(name).cast(pa.string()), width=LEVELS[column_level], padding="0"
-        )
-        for length in sorted({len(c) for c in codes}):
-            wanted = pa.array([c for c in codes if len(c) == length], pa.string())
-            start = pc.utf8_slice_codeunits(text, 0, length)
-            if column_level == level:
-                start = text
-            keep = start.isin(wanted)
+    level = spec["level"]
+    text = pc.utf8_lpad(
+        pc.field(name).cast(pa.string()), width=LEVELS[level], padding="0"
+    )
+
+    def among(value, wanted):
+        return value.isin(pa.array(wanted, pa.string()))
+
+    if level in ("commune", "iris") and "commune" in codes:
+        wanted = codes["commune"]
+        alone = [
+            c
+            for c in wanted
+            if c in _CHILDREN
+            and not any(c in ARRONDISSEMENTS.get(p, ()) for p in wanted)
+        ]
+        if alone and level == "commune":
+            if spec["type"] == "commune":
+                return None
+            if warn and spec["type"] == "commune_or_arrondissement":
+                warnings.warn(
+                    f"'{name}' may code some rows with the commune and not the "
+                    f"arrondissement: they are not in {', '.join(alone)}.",
+                    stacklevel=3,
+                )
+        start = text if level == "commune" else pc.utf8_slice_codeunits(text, 0, 5)
+        return among(start, with_arrondissements(wanted))
+    if level in codes:
+        return among(text, codes[level])
+    if level in ("commune", "iris") and "department" in codes:
+        result = None
+        for length in sorted({len(c) for c in codes["department"]}):
+            wanted = [c for c in codes["department"] if len(c) == length]
+            keep = among(pc.utf8_slice_codeunits(text, 0, length), wanted)
             result = keep if result is None else result | keep
-    return result
+        return result
+    return None

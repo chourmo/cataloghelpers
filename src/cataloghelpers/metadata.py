@@ -11,7 +11,6 @@ from pathlib import Path, PurePath
 import provenancehelpers as ph
 import yaml
 
-from .areas import validate_area_columns
 from .names import Category
 from .partitioning import validate_partitioning
 from .styles import validate_styles
@@ -32,7 +31,6 @@ OPTIONAL_KEYS = (
     "retention",
     "partitioning",
     "columns",
-    "area_columns",
     "styles",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
@@ -69,8 +67,12 @@ providers:                  # roles: producer, licensor, processor, host
 #     description: Type of cycling facility
 #     values: {P: Path, L: Lane}   # codes and their labels
 #     source_column: FACILITY      # name in the source
-# area_columns:             # columns holding the code of a geographic area
-#   insee: {level: commune, vintage: 2026}   # commune, department, epci or iris
+#   # identifiers of something described elsewhere, and their year; types: commune
+#   # (13055), commune_arrondissement (13201), commune_or_arrondissement (both),
+#   # department, region, epci, iris, troncon_bdtopo, batiment_bdtopo,
+#   # batiment_rnb, voie_ban, adresse_ban, or a type defined by a dataset
+#   insee: {description: Commune, reference: commune, reference_edition: "2026"}
+#   code: {description: Code, defines: commune}   # one row per commune
 # styles:                   # QGIS styles, .qml files of the _styles folder
 #   width: {file: width.qml, default: true, description: Width of the street}
 """
@@ -221,8 +223,6 @@ def validate_metadata(data: dict) -> list[str]:
         problems += validate_partitioning(data["partitioning"])
     if "columns" in data:
         problems += ph.validate_columns(data["columns"])
-    if "area_columns" in data:
-        problems += validate_area_columns(data["area_columns"])
     if "styles" in data:
         problems += validate_styles(data["styles"])
     return problems

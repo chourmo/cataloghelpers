@@ -292,6 +292,7 @@ class Dataset:
         where: dict | None = None,
         zone: "Zone | None" = None,
         clip: bool = False,
+        explode: str | None = None,
     ) -> "View":
         """A view of a Data dataset: the part to read or to export.
 
@@ -310,11 +311,17 @@ class Dataset:
                 None is ignored.
             zone (Zone): Only this area, see ``Catalog.zone()``: the objects
                 touching it, or, for a table without geometry, the rows whose
-                ``area_columns`` (``metadata.yaml``) are in it. Needs shapely and
-                pyproj, as a dataset with a geometry.
+                columns of area codes (``reference`` in their documentation) are
+                in it. Needs shapely and pyproj, as a dataset with a geometry.
             clip (bool): Cuts the geometries at the edge of the zone. By default
                 they are kept whole: positions along a line (linear referencing)
                 would be wrong on a cut line.
+            explode (str): A nested column (list of structs): one row per element,
+                whose fields, geometry included, replace the columns of the same
+                name, kept as ``parent_<name>``. A row without element stays as
+                it is: ``communes.select(explode="arrondissements")`` has the
+                arrondissements of Paris, Lyon and Marseille, and the other
+                communes.
 
         Raises:
             ValueError: If the dataset is not in Data or has no Parquet file, a
@@ -323,7 +330,15 @@ class Dataset:
         """
         from .view import select
 
-        return select(self, columns, edition=edition, where=where, zone=zone, clip=clip)
+        return select(
+            self,
+            columns,
+            edition=edition,
+            where=where,
+            zone=zone,
+            clip=clip,
+            explode=explode,
+        )
 
     def write_path(self, filename: str | PurePath, *, overwrite: bool = False) -> Path:
         """Returns the path where to write a file of the dataset.
@@ -688,11 +703,19 @@ class Dataset:
         *,
         checksum: bool = False,
         allow_schema_change: bool = False,
+        allow_invalid_references: bool = False,
     ) -> "Snapshot":
         """Writes a manifest of the current files of the dataset.
 
         Call it after writing the files. The manifest is a new file in
         ``_manifest``; existing manifests are never modified.
+
+        The values of the columns of identifiers (``reference`` and ``defines`` in
+        their documentation) are read and checked: their format, their coding of
+        Paris, Lyon and Marseille, and for a column that defines a type, no null and
+        no repeated value in an edition. A warning tells the identifiers absent from
+        the Data datasets that define their type. The result is written in the
+        manifest, ``references``.
 
         Args:
             tags: Tags of the snapshot (``"edition-2026"``…); ``latest`` is
@@ -700,11 +723,16 @@ class Dataset:
             checksum: Adds the SHA-256 of each file (reads every file).
             allow_schema_change: Accepts removed columns and changed types,
                 compared with the last snapshot (added columns always are).
+            allow_invalid_references: Accepts identifiers that are not those
+                declared; ``check()`` still reports them.
 
         Raises:
             ValueError: If the dataset is a single file, or a tag is invalid.
             SchemaChangeError: If columns were removed or retyped and
                 ``allow_schema_change`` is False.
+            ReferenceCheckError: If identifiers are not those declared and
+                ``allow_invalid_references`` is False.
+            MetadataError: If ``metadata.yaml`` is invalid.
         """
         from .manifest import (
             MANIFEST_NAME,
@@ -716,6 +744,12 @@ class Dataset:
             new_manifest_path,
             read_snapshot,
             schema_changes,
+        )
+        from .references import (
+            ReferenceCheckError,
+            reference_problems,
+            verify,
+            warn_unknown,
         )
         from .stac import parquet_info
 
@@ -740,6 +774,12 @@ class Dataset:
             schema_version = previous.schema_version + 1
         else:
             schema_version = previous.schema_version
+
+        checked = verify(self, {f: {n for n, _ in i.columns} for f, i in infos.items()})
+        problems = [p for entry in checked for p in reference_problems(entry)]
+        if problems and not allow_invalid_references:
+            raise ReferenceCheckError(problems)
+        warn_unknown(checked)
 
         entries = []
         for f in files:
@@ -768,6 +808,8 @@ class Dataset:
         }
         if previous is not None and any(changes.values()):
             data["schema_changes"] = changes
+        if checked:
+            data["references"] = checked
         data["files"] = entries
 
         path = new_manifest_path(self.path, number)

@@ -4,9 +4,11 @@ from .dataset import Dataset, is_edition_name
 from .manifest import SchemaChangeError, Snapshot
 from .metadata import MetadataError
 from .names import Category, NotFoundError
+from .references import REFERENCE_TYPES, ReferenceCheckError
 from .view import View, Zone
 
 __all__ = [
+    "REFERENCE_TYPES",
     "RULES",
     "ROOT_VARIABLE",
     "Catalog",
@@ -15,6 +17,7 @@ __all__ = [
     "Issue",
     "MetadataError",
     "NotFoundError",
+    "ReferenceCheckError",
     "SchemaChangeError",
     "Snapshot",
     "View",

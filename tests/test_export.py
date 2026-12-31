@@ -11,7 +11,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from cataloghelpers import Catalog, MetadataError, NotFoundError, Zone
-from cataloghelpers.areas import validate_area_columns
 from cataloghelpers.styles import style_columns, validate_styles
 
 pyogrio = pytest.importorskip("pyogrio")
@@ -65,6 +64,14 @@ def describe(dataset, extra=""):
     dataset.metadata_path.write_text(text, encoding="utf-8")
 
 
+def documented(names, **references):
+    """The ``columns`` key: ``insee="reference: commune"``."""
+    lines = [
+        f"  {n}: {{description: Test, {references.get(n, 'unit: m')}}}" for n in names
+    ]
+    return "\n".join(["columns:", *lines, ""])
+
+
 @pytest.fixture
 def catalog(tmp_path):
     cat = Catalog(tmp_path / "catalog", create=True)
@@ -92,18 +99,17 @@ def catalog(tmp_path):
         "end": [None, "1", "04001", "13216"],
     }
     pq.write_table(pa.table(table), trips.path / "trips.parquet")
+    mixed = "reference: commune_or_arrondissement"
     describe(
         trips,
-        "area_columns:\n"
-        "  start: {level: commune, vintage: 2026}\n"
-        "  end: {level: commune}\n",
+        documented(table, start=f'{mixed}, reference_edition: "2026"', end=mixed),
     )
 
     communes = cat.create_dataset("Areas", "data", "communes")
     boxes = [shapely.box(0, 0, 10, 10), shapely.box(10, 0, 40, 10)]
     areas = gpd.GeoDataFrame({"insee": ["13055", "13001"]}, geometry=boxes, crs=2154)
     areas.to_parquet(communes.path / "communes.parquet")
-    describe(communes, "area_columns:\n  insee: {level: commune}\n")
+    describe(communes, documented(["insee", "geometry"], insee="reference: commune"))
     return cat
 
 
@@ -135,7 +141,7 @@ def query(path, sql):
 
 def test_zone_from_a_dataset(catalog, zone):
     assert zone.geometry.bounds == (0, 0, 10, 10)
-    assert (zone.level, zone.codes) == ("commune", ("13055",))
+    assert zone.codes == {"commune": ("13055",)}
     assert zone.source["values"] == ["13055"]
     assert repr(zone) == "Zone(Polygon [0, 0, 10, 10], EPSG:2154, commune=['13055'])"
     assert zone.buffer(5).geometry.bounds == (-5, -5, 15, 15)
@@ -155,8 +161,8 @@ def test_zone_errors(catalog):
         catalog.zone(TRIPS, "start", "13055")
     with pytest.raises(ValueError, match="degrees"):
         Zone.from_bounds(5, 43, 6, 44, 4326).buffer(10)
-    with pytest.raises(ValueError, match="both"):
-        Zone(shapely.box(0, 0, 1, 1), 2154, codes=("13055",))
+    with pytest.raises(ValueError, match="a list of codes"):
+        Zone(shapely.box(0, 0, 1, 1), 2154, codes={"commune": "13055"})
     with pytest.raises(ValueError, match="xmin"):
         Zone.from_bounds(1, 0, 0, 1, 2154)
 
@@ -253,18 +259,158 @@ def test_clip_drops_what_only_touches(catalog, zone):
         ("department", ("04",), [2]),
     ],
 )
+@pytest.mark.filterwarnings("ignore:.*may code some rows")
 def test_tables_limited_by_code(trips, level, codes, expected):
-    limit = Zone(shapely.box(0, 0, 1, 1), 2154, level=level, codes=codes)
+    limit = Zone(shapely.box(0, 0, 1, 1), 2154, codes={level: codes})
     rows = trips.select().read().to_pylist()
     assert trips.select(zone=limit).read().to_pylist() == [rows[i] for i in expected]
 
 
 def test_table_that_cannot_be_limited(trips):
     box = Zone.from_bounds(0, 0, 10, 10, 2154)
-    epci = Zone(box.geometry, 2154, level="epci", codes=("200054807",))
+    epci = Zone(box.geometry, 2154, codes={"epci": ["200054807"]})
     for limit in (box, epci):
         with pytest.raises(ValueError, match="without zone"):
             trips.select(zone=limit)
+
+
+# --- communes, arrondissements and other levels -------------------------------
+
+CITY = "Areas/Data/national"
+AREAS = documented(
+    ["code", "name", "epci", "department", "parts", "geometry", "bbox"],
+    code="defines: commune",
+    epci="reference: epci",
+    department="reference: department",
+)
+
+
+@pytest.fixture
+def national(catalog):
+    """Four communes in two EPCI; Marseille has two arrondissements."""
+    dataset = catalog.create_dataset("Areas", "data", "national")
+    boxes = [shapely.box(x, 0, x + 10, 10) for x in (0, 10, 20, 30)]
+    parts = [
+        {"code": c, "name": n, "geometry": shapely.box(x, 0, x + 5, 10).wkb, "rank": r}
+        for c, n, x, r in (("13201", "M1", 0, 1), ("13202", "M2", 5, 2))
+    ]
+    communes = gpd.GeoDataFrame(
+        {
+            "code": ["13055", "13001", "84001", "84002"],
+            "name": ["Marseille", "Aix", "Althen", "Ansouis"],
+            "epci": ["111111111", "111111111", "111111111", "222222222"],
+            "department": ["13", "13", "84", "84"],
+            "parts": [parts, None, [], None],
+        },
+        geometry=boxes,
+        crs=2154,
+    )
+    path = dataset.partition_path(edition="2026-01-01") / "communes.parquet"
+    communes.to_parquet(path, write_covering_bbox=True)
+    describe(dataset, AREAS)
+    return dataset
+
+
+def table_with(catalog, name, reference, codes):
+    dataset = catalog.create_dataset("Streets", "data", name)
+    pq.write_table(pa.table({"place": codes}), dataset.path / f"{name}.parquet")
+    describe(dataset, documented(["place"], place=f"reference: {reference}"))
+    return dataset
+
+
+def test_codes_of_a_zone(catalog, national):
+    """A level is known only when it stands for the zone exactly."""
+    epci = catalog.zone(CITY, "epci", "111111111")
+    communes = ("13001", "13055", "84001")
+    assert epci.codes == {"commune": communes, "epci": ("111111111",)}
+    assert epci.geometry.bounds == (0, 0, 30, 10)
+    department = catalog.zone(CITY, "department", "13")
+    assert department.codes == {"commune": ("13001", "13055"), "department": ("13",)}
+    assert catalog.zone(CITY, "name", "Ansouis").codes["epci"] == ("222222222",)
+    many = Zone(epci.geometry, 2154, codes={"commune": list("abcde")})
+    assert repr(many).endswith("commune=5 codes)")
+
+
+def test_tables_limited_by_epci(catalog, national):
+    codes = ["13202", "13055", "84001", "84002", "01001", None]
+    trips = table_with(catalog, "t", "commune_or_arrondissement", codes)
+    zone = catalog.zone(CITY, "epci", "111111111")
+    assert trips.select(zone=zone).read()["place"].to_pylist() == codes[:3]
+    # a department is not known from an EPCI
+    departments = table_with(catalog, "d", "department", ["13", "84"])
+    with pytest.raises(ValueError, match="without zone"):
+        departments.select(zone=zone)
+    zone = catalog.zone(CITY, "department", "84")
+    assert departments.select(zone=zone).read()["place"].to_pylist() == ["84"]
+
+
+def test_explode(national):
+    view = national.select(explode="parts")
+    names = ("code", "name", "epci", "department", "edition", "rank")
+    assert view.columns == (*names, "parent_code", "parent_name")
+    assert "explode=parts" in repr(view)
+    gdf = gpd.GeoDataFrame.from_arrow(view.read())
+    assert gdf["code"].tolist() == ["13201", "13202", "13001", "84001", "84002"]
+    assert gdf["parent_code"].tolist()[:3] == ["13055", "13055", "13001"]
+    assert gdf["epci"].tolist()[:2] == ["111111111"] * 2
+    assert gdf["rank"].isna().tolist() == [False, False, True, True, True]
+    assert gdf.geometry.iloc[1].bounds == (5, 0, 10, 10)
+    assert gdf.geometry.iloc[2].bounds == (10, 0, 20, 10)
+    assert gdf["edition"].unique().tolist() == ["2026-01-01"]
+    few = national.select(["parent_name", "rank"], explode="parts").read()
+    assert few.column_names == ["parent_name", "rank", "geometry"]
+    # the zone applies to the elements
+    zone = Zone.from_bounds(6, 1, 9, 2, 2154)
+    inside = national.select(["name"], zone=zone, explode="parts").read()
+    assert inside["name"].to_pylist() == ["M2"]
+    for name in ("name", "nothing", "geometry"):
+        with pytest.raises(ValueError, match="lists of structs"):
+            national.select(explode=name)
+
+
+def test_zone_of_an_arrondissement(catalog, national):
+    with pytest.raises(ValueError, match="see explode"):
+        catalog.zone(CITY, "code", "13202")
+    zone = catalog.zone(CITY, "code", "13202", explode="parts")
+    assert zone.geometry.bounds == (5, 0, 10, 10)
+    assert zone.codes == {"commune": ("13202",)}
+
+    codes = ["13202", "13055", "13201"]
+    only = table_with(catalog, "only", "commune_arrondissement", codes)
+    assert only.select(zone=zone).read()["place"].to_pylist() == ["13202"]
+    mixed = table_with(catalog, "mixed", "commune_or_arrondissement", codes)
+    with pytest.warns(UserWarning, match="not in 13202"):
+        assert len(mixed.select(zone=zone).read()) == 1
+    whole = table_with(catalog, "whole", "commune", codes)
+    with pytest.raises(ValueError, match="without zone"):
+        whole.select(zone=zone)
+
+
+def test_other_edition(catalog, national):
+    old = table_with(catalog, "old", "commune, reference_edition: '2019'", ["13001"])
+    zone = catalog.zone(CITY, "code", "13001")
+    with pytest.warns(UserWarning, match="codes of 2019, the zone those of 2026") as w:
+        assert len(old.select(zone=zone).read()) == 1
+    assert len(w) == 1
+
+
+def test_margin_in_meters(catalog):
+    """A dataset in degrees needs a projected CRS."""
+    dataset = catalog.create_dataset("Areas", "data", "degrees")
+    square = gpd.GeoSeries([shapely.box(9e5, 625e4, 9e5 + 100, 625e4 + 100)], crs=2154)
+    gdf = gpd.GeoDataFrame({"code": ["a"]}, geometry=square.to_crs(4326))
+    gdf.to_parquet(dataset.path / "degrees.parquet")
+    with pytest.raises(ValueError, match="give crs"):
+        catalog.zone(dataset, "code", "a", margin=10)
+    zone = catalog.zone(dataset, "code", "a", margin=10, crs=2154)
+    assert zone.geometry.area == pytest.approx(120**2, rel=0.01)
+
+
+def test_nested_geometries_are_not_exported(catalog, national, tmp_path):
+    path = tmp_path / "out.gpkg"
+    catalog.export_geopackage(path, {"c": national.select()})
+    text = gpd.read_file(path, layer="c")["parts"][0]
+    assert json.loads(text)[0] == {"code": "13201", "name": "M1", "rank": 1}
 
 
 # --- export -------------------------------------------------------------------
@@ -312,7 +458,7 @@ def test_provenance(catalog, roads, trips, zone, tmp_path):
     source = {"file": "roads.parquet", "edition": "2026", "dataset": ROADS}
     assert source in block["sources"]
     first, second = block["parameters"]["layers"]
-    assert first["zone"]["codes"] == ["13055"]
+    assert first["zone"]["values"] == ["13055"]
     assert first["columns"] == ["name", "lanes", "widths", "edition"]
     assert first["datasets"][0]["license"] == "etalab-2.0"
     assert first["datasets"][0]["providers"] == [{"name": "Producer"}]
@@ -486,21 +632,6 @@ def test_export_errors(catalog, roads, tmp_path):
 
 @pytest.mark.parametrize(
     "value",
-    [
-        [],
-        {},
-        {"a": "commune"},
-        {"a": {"level": "town"}},
-        {"a": {"level": "iris", "x": 1}},
-    ]
-    + [{"a": {"level": "commune", "vintage": "2026"}}],
-)
-def test_invalid_area_columns(value):
-    assert validate_area_columns(value)
-
-
-@pytest.mark.parametrize(
-    "value",
     [[], {}, {"a": "a.qml"}, {"a": {}}, {"a": {"file": "a.sld"}}]
     + [{"a": {"file": "../a.qml"}}, {"a": {"file": "a.qml", "default": "yes"}}]
     + [{k: {"file": "a.qml", "default": True} for k in "ab"}],
@@ -522,7 +653,6 @@ def test_check(catalog):
     (roads.path / "_styles" / "bad.qml").write_text("<qgis>")
     describe(
         roads,
-        "area_columns: {insee: {level: commune}}\n"
         "styles:\n"
         "  gone: {file: gone.qml}\n"
         "  none: {file: none.qml}\n"
@@ -530,7 +660,6 @@ def test_check(catalog):
         "  lanes: {file: lanes.qml}\n",
     )
     found = {(i.rule, i.message.split(":")[0]) for i in roads.check()}
-    assert ("columns", "Area column 'insee' is not in the files.") in found
     assert ("styles", "Style 'gone' uses columns absent from the files") in found
     assert ("styles", "Style 'none' has no file.") in found
     assert ("styles", "'bad.qml' is not a QML style") in found

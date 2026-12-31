@@ -23,6 +23,17 @@ def _cell(text: str) -> str:
     return " ".join(str(text).split()).replace("|", "\\|")
 
 
+def _description(doc: dict) -> str:
+    """The description of a column, and the type of its identifiers."""
+    text = _cell(doc.get("description", ""))
+    if type_ := doc.get("defines"):
+        return f"{text} (defines `{type_}`)"
+    if type_ := doc.get("reference"):
+        edition = doc.get("reference_edition")
+        return f"{text} (`{type_}`{', ' + edition if edition else ''})"
+    return text
+
+
 def readme(dataset: Dataset, collection: dict) -> str:
     """The README of a dataset, from its metadata and its STAC collection."""
     meta = dataset.metadata() or {}
@@ -110,7 +121,7 @@ def readme(dataset: Dataset, collection: dict) -> str:
             doc = documented.get(name, {})
             cells = [f"`{name}`"] + [type_] * typed
             if len(header) > 1 + typed:
-                cells += [_cell(doc.get("description", "")), _cell(doc.get("unit", ""))]
+                cells += [_description(doc), _cell(doc.get("unit", ""))]
             if source:
                 original = doc.get("source_column")
                 cells.append(f"`{_cell(original)}`" if original else "")

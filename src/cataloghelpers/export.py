@@ -61,10 +61,22 @@ def _from_pandas(df) -> pa.Table:
 def _json_text(value) -> str | None:
     if value is None:
         return None
+    value = _without_binary(value)
     try:
         return json.dumps(value, ensure_ascii=False, default=str, allow_nan=False)
     except ValueError:  # NaN and infinity do not exist in JSON
         return json.dumps(_finite(value), ensure_ascii=False, default=str)
+
+
+def _without_binary(value):
+    """A nested value without its binary fields (geometries), which are not text."""
+    if isinstance(value, dict):
+        return {
+            k: _without_binary(v) for k, v in value.items() if not isinstance(v, bytes)
+        }
+    if isinstance(value, list):
+        return [_without_binary(v) for v in value if not isinstance(v, bytes)]
+    return value
 
 
 def _finite(value):
@@ -80,8 +92,8 @@ def _finite(value):
 def to_geopackage_types(table: pa.Table) -> tuple[pa.Table, list[str]]:
     """A table with types that a GeoPackage can store.
 
-    Nested columns (struct, list, map) become JSON text; their names are
-    returned.
+    Nested columns (struct, list, map) become JSON text, without their geometries;
+    their names are returned.
     """
     nested, arrays, names = [], [], table.column_names
     for name, column in zip(names, table.columns, strict=True):
@@ -303,7 +315,7 @@ def export_geopackage(catalog, path, layers, *, styles=None, crs=None) -> list[d
                     for f in source.files
                 ]
                 content |= {"where": source.where, "zone": _describe(source.zone)}
-                content["clip"] = source.clip
+                content |= {"clip": source.clip, "explode": source.explode}
             else:
                 part, block = _read_table(name, source)
                 dataset, known = None, []
@@ -362,6 +374,6 @@ def _describe(zone: Zone | None) -> dict | None:
     if zone is None:
         return None
     result = {"crs": _crs_name(zone.crs), "bounds": list(zone.geometry.bounds)}
-    if zone.codes:
-        result |= {"level": zone.level, "codes": list(zone.codes)}
+    if zone.codes and "values" not in zone.source:
+        result["codes"] = {k: list(v) for k, v in zone.codes.items()}
     return result | zone.source
