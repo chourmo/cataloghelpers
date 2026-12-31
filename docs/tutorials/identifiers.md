@@ -198,5 +198,7 @@ gives for it: repeat its description when you add a reference by hand.
 - The fields of a nested column (a struct, a list of structs) cannot be declared. A
   list of codes can.
 - The values are read at each snapshot: a few seconds for millions of rows.
+- The INSEE codes of foreign countries (`99138`, Monaco) are accepted in the columns
+  of communes and not looked for.
 - With `iris`, a value such as `13201_IND` (IRIS not known), and with `epci`, `CSZ`
   or `ZZZZZZZZZ` (no EPCI), are accepted and not looked for.

@@ -37,6 +37,7 @@ ARRONDISSEMENTS = {
 
 _CHILDREN = tuple(c for codes in ARRONDISSEMENTS.values() for c in codes)
 _COMMUNE = r"(?:\d{5}|2[AB]\d{3})"
+_COUNTRY = r"99\d{3}"  # INSEE codes of the foreign countries: 99138, Monaco
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,7 @@ class ReferenceType:
         level (str): Level of the geographic areas, to filter by zone, or None.
         excluded (tuple): Well-formed identifiers of another type.
         unset (str): Regular expression of the values that stand for no identifier,
-            accepted and not looked for.
+            as the foreign countries for a commune, accepted and not looked for.
     """
 
     description: str
@@ -70,6 +71,7 @@ REFERENCE_TYPES = {
         _COMMUNE,
         5,
         level="commune",
+        unset=_COUNTRY,
         excluded=_CHILDREN,
     ),
     "commune_arrondissement": ReferenceType(
@@ -78,6 +80,7 @@ REFERENCE_TYPES = {
         _COMMUNE,
         5,
         level="commune",
+        unset=_COUNTRY,
         excluded=tuple(ARRONDISSEMENTS),
     ),
     "commune_or_arrondissement": ReferenceType(
@@ -85,6 +88,7 @@ REFERENCE_TYPES = {
         _COMMUNE,
         5,
         level="commune",
+        unset=_COUNTRY,
     ),
     "department": ReferenceType(
         "INSEE code of a department", r"\d{2}|2[AB]|9[78]\d", 2, level="department"
