@@ -3,12 +3,14 @@ import os
 import re
 import shutil
 import unicodedata
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
 import provenancehelpers as ph
 
+from .archive import compact_files, compact_groups, unzipped
 from .metadata import (
     METADATA_FILE,
     TEMPLATE,
@@ -284,6 +286,37 @@ class Dataset:
             result.append(p)
         return sorted(result)
 
+    def unzipped(
+        self,
+        pattern: str = "*",
+        *,
+        edition: str | None = None,
+        folder: str | os.PathLike | None = None,
+    ) -> AbstractContextManager[list[Path]]:
+        """The files matching ``pattern``, zipped or not, to read in a ``with``.
+
+        ``with dataset.unzipped("*.csv", edition="2026-10") as files:``. The code
+        that reads a source is the same before and after ``compact()``, and for a
+        source downloaded as an archive. The files inside zip archives are
+        extracted to a temporary folder, deleted at the end of the block; the
+        others are those of the catalog: read them, never write them.
+
+        Args:
+            pattern (str): A glob pattern on the names, in the archives too. The
+                other files of a shapefile come with its ``.shp``. An archive is
+                returned as it is, not opened, only if the pattern ends with
+                ``.zip``.
+            edition (str): Only the files of this edition folder.
+            folder (path-like): Where to create the temporary folder, by default
+                that of the system; it needs room for the extracted files.
+
+        Raises:
+            NotFoundError: If the edition doesn't exist.
+            zipfile.BadZipFile: If an archive is damaged.
+        """
+        root = self.path.parent if self.is_file else self.path
+        return unzipped(root, self.files(edition=edition), pattern, folder)
+
     def select(
         self,
         columns: list[str] | None = None,
@@ -520,6 +553,48 @@ class Dataset:
                 else:
                     path.unlink()
         return paths
+
+    def compact(
+        self, pattern: str = "*", *, edition: str | None = None, apply: bool = False
+    ) -> list[Path]:
+        """Zips the files of a Sources dataset, with ``apply=True``.
+
+        ``trips.csv`` becomes ``trips.csv.zip``, in the same folder: editions do
+        not change. GDAL and pandas read ``.csv.zip``, ``.gpkg.zip`` and
+        ``.shp.zip`` files as they are, and ``unzipped()`` extracts them for any
+        other reader. The files of a shapefile go in one archive.
+
+        Only formats that are not compressed are zipped (CSV, GeoPackage,
+        shapefile, GeoJSON…); the others, the documentation and the files of the
+        catalog stay as they are. A file is deleted once its archive has been read
+        again and compared to it. After an interruption, call it again.
+
+        Args:
+            pattern (str): A glob pattern on the file names.
+            edition (str): Only the files of this edition folder.
+            apply (bool): Without it, nothing is written.
+
+        Returns:
+            The files zipped, or that would be; the main file of a shapefile.
+
+        Raises:
+            ValueError: If the dataset is not a Sources folder, or a GeoPackage is
+                open in another program.
+            NotFoundError: If the edition doesn't exist.
+            FileExistsError: If an archive exists with another content.
+            MetadataError: If ``metadata.yaml`` is invalid.
+        """
+        if self.category is not Category.SOURCES or self.is_file:
+            raise ValueError(f"{self!r}: only the folders of Sources are compacted.")
+        data = self.metadata() or {}
+        documentation = {self.path / name for name in data.get("documentation") or []}
+        chosen = set(self.files(pattern, edition=edition))
+        groups = compact_groups(self.files(edition=edition), documentation)
+        groups = {main: files for main, files in groups.items() if main in chosen}
+        if apply:
+            for main, files in groups.items():
+                compact_files(main, files)
+        return list(groups)
 
     def provenance(self) -> dict | None:
         """The most recent valid provenance block of the Parquet files.

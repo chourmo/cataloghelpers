@@ -1,7 +1,7 @@
 # Maintaining the catalog
 
 A catalog stays useful when its layout is checked, its documentation
-regenerated and its old sources purged. This page runs these tasks on a small
+regenerated, its old sources purged and the others zipped. This page runs these tasks on a small
 catalog built in an empty folder.
 
 ```python
@@ -112,6 +112,31 @@ deleted = catalog.purge(apply=True)
 network.editions()  # ['2026-09']
 ```
 
+## Zip the sources
+
+A source kept in the catalog is only read to be converted. `compact()` replaces
+each file by a zip archive, and like `purge()` it only lists the files without
+`apply=True`:
+
+```python
+[file.name for file in network.compact()]  # ['roads.gpkg']
+network.compact(apply=True)
+[file.name for file in network.files()]  # ['metadata.yaml', 'roads.gpkg.zip']
+```
+
+Read a source with `unzipped()`: the same code works whether the files are zipped
+or not. They are extracted to a temporary folder, for the time of the block.
+
+```python
+with network.unzipped("*.gpkg") as files:
+    print(files[0].name, files[0].stat().st_size)  # roads.gpkg 1000
+```
+
+The archives are compared to the files before these are deleted, and the date is
+kept. If the dataset has snapshots, write a new one: the names have changed. On a
+synchronised folder such as OneDrive, a file kept online only is downloaded to be
+zipped, and the archive is sent again.
+
 ## Where space could be saved
 
 `savings()` lists, per dataset, the bytes concerned by old editions, Data files
@@ -149,5 +174,6 @@ A maintenance notebook can run, from time to time:
    that convert or process them, each ending with `write_snapshot()`;
 2. `check()`, until the list is empty or only holds accepted problems;
 3. `purge()` without `apply` to review, then with `apply=True`;
-4. `write_readmes()`, `write_stac()` and `summary()` (see
+4. `compact()`, in the same way, to zip the new editions;
+5. `write_readmes()`, `write_stac()` and `summary()` (see
    [Usage by an AI agent](ai-agents.md)).

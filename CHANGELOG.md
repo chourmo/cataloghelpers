@@ -4,6 +4,15 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## 1.3.0 (2026-12-31)
+
+- `Dataset.compact()` and `Catalog.compact()` zip the files of the Sources, one
+  archive per file (`trips.csv.zip`), without changing the editions. Nothing is
+  written without `apply=True`, and a file is deleted once its archive has been
+  compared to it.
+- `Dataset.unzipped()` gives the files to read, zipped or not, for the time of a
+  `with` block.
+
 ## 1.2.1 (2026-12-31)
 
 - The INSEE codes of foreign countries (`99138`) are accepted in the columns of
