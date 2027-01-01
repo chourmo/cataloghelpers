@@ -32,6 +32,7 @@ OPTIONAL_KEYS = (
     "partitioning",
     "columns",
     "styles",
+    "geometry",
 )
 PROVIDER_ROLES = frozenset({"producer", "licensor", "processor", "host"})
 """The provider roles of STAC."""
@@ -73,6 +74,9 @@ providers:                  # roles: producer, licensor, processor, host
 #   # batiment_rnb, voie_ban, adresse_ban, or a type defined by a dataset
 #   insee: {description: Commune, reference: commune, reference_edition: "2026"}
 #   code: {description: Code, defines: commune}   # one row per commune
+# geometry:                 # Data: replaces the defaults of catalog.yaml
+#   crs: EPSG:4326          # of another CRS, the precision is not inherited
+#   precision: 0.0000001    # grid of the coordinates, in the unit of the CRS
 # styles:                   # QGIS styles, .qml files of the _styles folder
 #   width: {file: width.qml, default: true, description: Width of the street}
 """
@@ -225,6 +229,10 @@ def validate_metadata(data: dict) -> list[str]:
         problems += ph.validate_columns(data["columns"])
     if "styles" in data:
         problems += validate_styles(data["styles"])
+    if "geometry" in data:
+        from .settings import validate_geometry
+
+        problems += validate_geometry(data["geometry"])
     return problems
 
 

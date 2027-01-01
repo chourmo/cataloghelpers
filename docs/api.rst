@@ -37,6 +37,15 @@ See :meth:`Dataset.select`, :meth:`Catalog.zone` and
 .. autoclass:: Zone
    :members:
 
+Geometry settings
+-----------------
+
+The CRS and precision expected of the geometries, from ``catalog.yaml`` and the
+``metadata.yaml`` of the datasets: see :meth:`Catalog.geometry` and
+:meth:`Dataset.geometry`.
+
+.. autoclass:: GeometrySettings
+
 Snapshots
 ---------
 
@@ -107,6 +116,12 @@ to their description:
      - column of identifiers of an unknown type, not checked by a snapshot, or whose values are not those declared
    * - ``styles``
      - declared QGIS style without file, or using a column absent from the files
+   * - ``settings``
+     - invalid catalog.yaml
+   * - ``crs``
+     - geometries of a Data dataset in another CRS than the expected one
+   * - ``precision``
+     - coordinates of a Data dataset finer than the expected precision
 
 Errors
 ------

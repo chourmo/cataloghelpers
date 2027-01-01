@@ -29,6 +29,7 @@ from .names import (
     _relative_parts,
     is_visible,
 )
+from .settings import GeometrySettings, geometry_settings, load_settings
 
 PARTIAL_SUFFIXES = frozenset({".part", ".raw", ".tmp"})
 """Suffixes of unfinished downloads, never purged."""
@@ -456,6 +457,18 @@ class Dataset:
             raise MetadataError(path, problems)
         return data
 
+    def geometry(self) -> GeometrySettings:
+        """CRS and precision expected of the geometries of the dataset: those of
+        ``catalog.yaml``, replaced by the ``geometry`` key of its
+        ``metadata.yaml``. Both may be None; cataloghelpers does not write the
+        files, give these values to the code that does.
+
+        Raises:
+            MetadataError: If ``catalog.yaml`` or ``metadata.yaml`` is invalid.
+        """
+        root = self.path.parents[2]
+        return geometry_settings(load_settings(root), self.metadata())
+
     def write_metadata_template(self, *, overwrite: bool = False) -> Path:
         """Writes a ``metadata.yaml`` to fill in, and returns its path.
 
@@ -704,10 +717,11 @@ class Dataset:
 
         Returns the problems found, sorted by path; see ``check.RULES``.
         """
-        from .check import check_datasets
+        from .check import check_datasets, read_settings
 
         root = self.path.parents[2]
-        issues = check_datasets(root, self.theme, self.category, [self])
+        settings, issues = read_settings(root)
+        issues += check_datasets(root, self.theme, self.category, [self], settings)
         return sorted(issues, key=lambda i: (_name_key(i.path), i.rule))
 
     # --- snapshots ------------------------------------------------------

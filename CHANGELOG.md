@@ -4,6 +4,15 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
+## Unreleased
+
+- A `catalog.yaml` at the root of the catalog gives the default CRS and precision
+  of the geometries; the `geometry` key of a `metadata.yaml` replaces them.
+  `Catalog.geometry()` and `Dataset.geometry()` give them to the code that writes
+  the files, and `check()` reports the Data files that do not follow them (new
+  rules `settings`, `crs` and `precision`).
+- Earlier versions report the `geometry` key of a `metadata.yaml` as unknown.
+
 ## 1.3.0 (2026-12-31)
 
 - `Dataset.compact()` and `Catalog.compact()` zip the files of the Sources, one

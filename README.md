@@ -85,6 +85,35 @@ cat.write_readmes()
 cat.write_stac()  # collection.json per dataset, catalog.json per theme and root
 ```
 
+## Geometry settings
+
+A `catalog.yaml` file at the root of the catalog gives the CRS and precision
+expected of the geometries of its Data datasets:
+
+```yaml
+metadata_version: 1
+geometry:
+  crs: EPSG:2154
+  precision: 0.01   # grid of the coordinates, in the unit of the CRS: 1 cm
+```
+
+A `geometry` key in the `metadata.yaml` of a dataset replaces these values, key
+by key (`null` lifts a default). A dataset in another CRS does not inherit the
+precision, whose unit is that of the CRS: it gives its own.
+
+cataloghelpers does not write the data: give these values to the code that does.
+
+```python
+settings = cat.geometry()          # defaults of the catalog
+settings = network.geometry()      # those of a dataset
+settings.crs, settings.precision   # ("EPSG:2154", 0.01), None if nothing is expected
+```
+
+`check()` reports the GeoParquet files in another CRS (`crs`), and those whose
+coordinates are finer than the precision (`precision`). The precision is read
+from a sample of the first row group of each file, which needs shapely. Sources,
+kept as published, are not checked.
+
 ## Partitioning
 
 A Data dataset whose partitions are computed from a column declares it in its

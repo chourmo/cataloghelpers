@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .dataset import Dataset, is_edition_name, parse_partition
+from .geometry_check import check_geometries
 from .metadata import (
     MetadataError,
     format_size,
@@ -21,6 +22,7 @@ from .metadata import (
 from .names import CATALOG_FILES, Category, is_visible
 from .partitioning import file_problems, partitioning
 from .references import REFERENCE_TYPES, Definitions, reference_problems, references
+from .settings import SETTINGS_FILE, geometry_settings, load_settings
 from .styles import missing_columns
 
 DATA_SUFFIXES = frozenset({".parquet", ".tif", ".tiff"})
@@ -84,6 +86,9 @@ RULES = {
     "snapshot, or whose values are not those declared",
     "styles": "declared QGIS style without file, or using a column absent from the "
     "files",
+    "settings": "invalid catalog.yaml",
+    "crs": "geometries of a Data dataset in another CRS than the expected one",
+    "precision": "coordinates of a Data dataset finer than the expected precision",
 }
 """The rules of ``Catalog.check()``."""
 
@@ -110,8 +115,24 @@ def _visible_files(path: Path) -> list[Path]:
     )
 
 
+def read_settings(root: Path) -> tuple[dict, list[Issue]]:
+    """The settings of the catalog, and the problems of ``catalog.yaml``: empty
+    settings when it is invalid."""
+    try:
+        return load_settings(root), []
+    except MetadataError as e:
+        return {}, [
+            Issue("", "", SETTINGS_FILE, "settings", p[0].upper() + p[1:] + ".")
+            for p in e.problems
+        ]
+
+
 def check_datasets(
-    root: Path, theme: str, category: Category, datasets: list[Dataset]
+    root: Path,
+    theme: str,
+    category: Category,
+    datasets: list[Dataset],
+    settings: dict,
 ) -> list[Issue]:
     """Checks the datasets of a category folder."""
     issues = []
@@ -155,6 +176,7 @@ def check_datasets(
                 _check_partitions(dataset, add)
                 _check_partitioning(dataset, data, files, add)
                 _check_columns(dataset, data, files, add)
+                check_geometries(files, geometry_settings(settings, data), add)
 
         for f in files:
             if f.name in METADATA_NAMES:
