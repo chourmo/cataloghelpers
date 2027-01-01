@@ -4,7 +4,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path, PurePath
 
-from .check import Issue, check_datasets
+from .check import Issue, check_datasets, read_settings
 from .dataset import Dataset
 from .manifest import MANIFEST_NAME, manifest_files
 from .metadata import MetadataError, parse_reference
@@ -16,6 +16,7 @@ from .names import (
     _name_key,
     is_visible,
 )
+from .settings import GeometrySettings, geometry_settings, load_settings
 from .space import _key, savings_row, users
 from .stac import root_catalog, theme_catalog, write_json
 from .view import Zone
@@ -108,6 +109,31 @@ class Catalog:
             f"No catalog configured: set the {ROOT_VARIABLE} environment variable, "
             f"or the 'root' key in '{config}'."
         )
+
+    def settings(self) -> dict:
+        """The settings of the catalog, read from ``catalog.yaml`` at its root.
+
+        Empty without the file::
+
+            metadata_version: 1
+            geometry:
+              crs: EPSG:2154
+              precision: 0.01   # in the unit of the CRS: a centimetre
+
+        Raises:
+            MetadataError: If the file is invalid.
+        """
+        return load_settings(self.path)
+
+    def geometry(self) -> GeometrySettings:
+        """CRS and precision expected of the geometries by default (see
+        ``Dataset.geometry`` for those of a dataset), to give to the code that
+        writes the files.
+
+        Raises:
+            MetadataError: If ``catalog.yaml`` is invalid.
+        """
+        return geometry_settings(self.settings(), None)
 
     def __repr__(self) -> str:
         return f"Catalog({str(self.path)!r}, themes={self.themes()})"
@@ -595,14 +621,18 @@ class Catalog:
         """Checks the layout of the catalog (or of one theme).
 
         Returns the problems found, sorted by path; see ``check.RULES``. The
-        schemas of the Parquet files of a Data dataset are read (footers only).
+        schemas of the Parquet files of a Data dataset are read (footers only),
+        and a sample of the geometries when ``catalog.yaml`` or a dataset
+        expects a precision.
         """
         themes = self.themes() if theme is None else [theme]
-        issues = []
+        settings, issues = read_settings(self.path)
         for t in themes:
             for category in Category:
                 datasets = self.datasets(t, category)
-                issues.extend(check_datasets(self.path, t, category, datasets))
+                issues.extend(
+                    check_datasets(self.path, t, category, datasets, settings)
+                )
         return sorted(issues, key=lambda i: (_name_key(i.path), i.rule))
 
 

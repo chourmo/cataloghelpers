@@ -5,6 +5,7 @@ from .manifest import SchemaChangeError, Snapshot
 from .metadata import MetadataError
 from .names import Category, NotFoundError
 from .references import REFERENCE_TYPES, ReferenceCheckError
+from .settings import GeometrySettings
 from .view import View, Zone
 
 __all__ = [
@@ -14,6 +15,7 @@ __all__ = [
     "Catalog",
     "Category",
     "Dataset",
+    "GeometrySettings",
     "Issue",
     "MetadataError",
     "NotFoundError",
