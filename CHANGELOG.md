@@ -4,7 +4,7 @@ Changes of cataloghelpers, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel. Changes that can break existing code
 are marked **breaking**.
 
-## Unreleased
+## 1.4.0 (2027-01-01)
 
 - A `catalog.yaml` at the root of the catalog gives the default CRS and precision
   of the geometries; the `geometry` key of a `metadata.yaml` replaces them.
